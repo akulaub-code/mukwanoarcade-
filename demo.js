@@ -1,0 +1,293 @@
+      (function () {
+        const $ = (id) => document.getElementById(id);
+        const INTERESTS = ["Music", "Church", "Football", "Cooking", "Travel", "Business", "Movies", "Fitness"];
+        const GRADS = [
+          "linear-gradient(135deg,#8e1b2b,#d4a017)", "linear-gradient(135deg,#5c0f1b,#c0392b)",
+          "linear-gradient(135deg,#b8860b,#8e1b2b)", "linear-gradient(135deg,#6d1a36,#e07a3f)",
+          "linear-gradient(135deg,#3d0c14,#a87500)"
+        ];
+        const PROFILES = [
+          { id: 1, name: "Nakato", age: 24, town: "Kampala", g: "Woman", km: 3, bio: "Rolex at midnight, gospel on Sunday. Looking for someone who laughs loud.", ints: ["Music", "Church", "Cooking"], ver: true, likes: true },
+          { id: 2, name: "Achieng", age: 27, town: "Gulu", g: "Woman", km: 4, bio: "Teacher by day, malakwang chef by night. Tell me your favourite song.", ints: ["Cooking", "Music", "Travel"], ver: false, likes: false },
+          { id: 3, name: "Nambi", age: 23, town: "Mukono", g: "Woman", km: 12, bio: "Final-year student at UCU. Weekend hikes and Nollywood marathons.", ints: ["Movies", "Fitness", "Church"], ver: true, likes: true },
+          { id: 4, name: "Atim", age: 25, town: "Kampala", g: "Woman", km: 6, bio: "Running a small fashion business in Kikuubo. Ambitious and kind.", ints: ["Business", "Travel", "Music"], ver: false, likes: false },
+          { id: 5, name: "Apio", age: 29, town: "Mbale", g: "Woman", km: 9, bio: "Nurse who loves Sipi Falls weekends. Honesty above everything.", ints: ["Travel", "Fitness", "Cooking"], ver: true, likes: true },
+          { id: 6, name: "Mugisha", age: 29, town: "Mbarara", g: "Man", km: 8, bio: "Dairy farmer and Cranes fan. I make the best matooke in Ankole.", ints: ["Football", "Cooking", "Business"], ver: true, likes: true },
+          { id: 7, name: "Okello", age: 31, town: "Gulu", g: "Man", km: 5, bio: "Software dev, church choir tenor. Let's get coffee and talk dreams.", ints: ["Music", "Church", "Business"], ver: false, likes: false },
+          { id: 8, name: "Wasswa", age: 28, town: "Entebbe", g: "Man", km: 2, bio: "Pilot in training. Lake Victoria sunsets are my happy place.", ints: ["Travel", "Fitness", "Movies"], ver: true, likes: true },
+          { id: 9, name: "Ssebunya", age: 30, town: "Wakiso", g: "Man", km: 7, bio: "Gym in the morning, Arsenal in the evening. Looking for something real.", ints: ["Fitness", "Football", "Movies"], ver: false, likes: true },
+          { id: 10, name: "Tumusiime", age: 33, town: "Kampala", g: "Man", km: 4, bio: "Banker who cooks on weekends. Family matters to me.", ints: ["Business", "Cooking", "Church"], ver: true, likes: false }
+        ];
+        const REPLIES = [
+          "Hello! So happy we matched 😊", "Ah, that's nice! How has your day been?",
+          "I love that. What do you do for fun on weekends?", "Haha, you're funny! Tell me more.",
+          "Maybe we can meet for coffee somewhere public sometime?", "Webale! Talk soon 🙂"
+        ];
+        const LIMIT = 20;
+        const S = { email: "demo.user@gmail.com", user: null, photo: "", filter: { min: 18, max: 99 }, likesToday: 0, gold: false, seen: new Set(), matches: [], blocked: new Set(), chat: null, mode: "signup", draft: { gender: "", seek: "", ints: [] }, plan: "week" };
+
+        const initials = (n) => n.slice(0, 2).toUpperCase();
+        const grad = (id) => GRADS[id % GRADS.length];
+        function ageFrom(dob) {
+          const [y, m, d] = String(dob).split("-").map(Number), now = new Date();
+          let a = now.getFullYear() - y;
+          if (now.getMonth() + 1 < m || (now.getMonth() + 1 === m && now.getDate() < d)) a--;
+          return a;
+        }
+        const ymd = (dt) => dt.getFullYear() + "-" + String(dt.getMonth() + 1).padStart(2, "0") + "-" + String(dt.getDate()).padStart(2, "0");
+        const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+        function toast(t) { const el = $("toast"); el.textContent = t; el.classList.add("is-on"); clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.remove("is-on"), 2200); }
+
+        const TABS = ["discover", "matches", "gold", "profile"];
+        function show(v) {
+          document.querySelectorAll(".x-view").forEach((el) => el.classList.toggle("is-on", el.id === "v-" + v));
+          const tabbed = TABS.includes(v) || v === "chat";
+          $("tabs").hidden = !tabbed;
+          document.querySelectorAll("[data-tab]").forEach((b) => b.toggleAttribute("aria-current", false));
+          const cur = v === "chat" ? "matches" : v;
+          const tb = document.querySelector(`[data-tab="${cur}"]`);
+          if (tb) tb.setAttribute("aria-current", "page");
+          if (v === "discover") renderDeck();
+          if (v === "matches") renderMatches();
+          if (v === "gold") renderGold();
+          if (v === "profile") renderMe();
+          window.scrollTo(0, 0);
+        }
+        document.addEventListener("click", (e) => {
+          const t = e.target.closest("[data-view],[data-tab]");
+          if (!t) return;
+          show(t.dataset.view || t.dataset.tab);
+        });
+
+        /* Google sign-in (faked in the demo: no account, nothing leaves the page) */
+        $("google-btn").onclick = () => {
+          $("google-btn").disabled = true;
+          toast("Demo: pretending to sign in with Google…");
+          setTimeout(() => {
+            $("google-btn").disabled = false;
+            if (S.user) { toast("Welcome back, " + S.user.name); show("discover"); }
+            else show("setup");
+          }, 700);
+        };
+
+        /* Setup */
+        $("s-ints").innerHTML = INTERESTS.map((i) => `<button class="x-tag" aria-pressed="false" data-int="${i}">${i}</button>`).join("");
+        $("s-ints").addEventListener("click", (e) => {
+          const b = e.target.closest("[data-int]"); if (!b) return;
+          const d = S.draft.ints, i = b.dataset.int;
+          if (d.includes(i)) d.splice(d.indexOf(i), 1);
+          else if (d.length >= 5) { toast("You can pick up to 5 interests"); return; }
+          else d.push(i);
+          b.setAttribute("aria-pressed", d.includes(i));
+          $("int-count").textContent = d.length + "/5 picked";
+        });
+        document.querySelectorAll("[data-seg]").forEach((seg) => seg.addEventListener("click", (e) => {
+          const b = e.target.closest("button"); if (!b) return;
+          S.draft[seg.dataset.seg] = b.dataset.v;
+          seg.querySelectorAll("button").forEach((x) => x.setAttribute("aria-pressed", x === b));
+        }));
+        $("s-bio").addEventListener("input", (e) => ($("bio-count").textContent = e.target.value.length + "/150"));
+        (function () { const t = new Date(); $("s-dob").max = ymd(new Date(t.getFullYear() - 18, t.getMonth(), t.getDate())); $("s-dob").min = "1920-01-01"; })();
+        const OK_TYPES = ["image/jpeg", "image/jpg", "image/png", "image/webp", "image/heic", "image/heif", "image/heic-sequence", "image/heif-sequence"];
+        const OK_EXT = /\.(jpe?g|png|webp|heic|heif)$/i;
+        function pickPhoto(f) {
+          if (!f) return "";
+          const type = String(f.type || "").toLowerCase();
+          if (!OK_TYPES.includes(type) && !((!type || type === "application/octet-stream") && OK_EXT.test(f.name || ""))) { toast("Photo must be a JPG, PNG, WebP or iPhone HEIC image."); return ""; }
+          if (f.size > 2 * 1024 * 1024) { toast("Photo is too big. Use one under 2 MB."); return ""; }
+          return URL.createObjectURL(f);   // demo keeps it in the browser only
+        }
+        $("s-photo").addEventListener("change", (e) => {
+          const u = pickPhoto(e.target.files[0]); if (!u) e.target.value = "";
+          S.photo = u;
+          $("s-photo-prev").innerHTML = u ? `<img src="${u}" alt="" />` : "☺";
+        });
+        $("p-photo").addEventListener("change", (e) => {
+          const u = pickPhoto(e.target.files[0]); e.target.value = "";
+          if (u) { S.photo = u; toast("Photo updated (demo only)"); renderMe(); }
+        });
+        $("save-setup").onclick = () => {
+          const name = $("s-name").value.trim(), dob = $("s-dob").value, age = dob ? ageFrom(dob) : 0, town = $("s-town").value, d = S.draft;
+          let err = "";
+          if (!name) err = "Add your first name.";
+          else if (!dob) err = "Add your date of birth.";
+          else if (age < 18) err = "You must be 18 or older to use Mukwano Arcade.";
+          else if (age > 105) err = "Enter your real date of birth.";
+          else if (!d.gender) err = "Choose Man or Woman.";
+          else if (!d.seek) err = "Choose who you're interested in.";
+          else if (!town) err = "Choose your town.";
+          $("setup-err").textContent = err;
+          if (err) return;
+          S.user = { name, birthdate: dob, town, gender: d.gender, seek: d.seek, bio: $("s-bio").value.trim(), ints: d.ints.slice() };
+          show("discover");
+        };
+
+        /* Discover + age filter */
+        function fillFilter() {
+          const opts = (sel) => Array.from({ length: 82 }, (_, i) => i + 18).map((n) => `<option value="${n}"${n === sel ? " selected" : ""}>${n}${n === 99 ? "+" : ""}</option>`).join("");
+          $("f-min").innerHTML = opts(S.filter.min); $("f-max").innerHTML = opts(S.filter.max);
+        }
+        fillFilter();
+        $("f-min").onchange = $("f-max").onchange = () => {
+          let min = +$("f-min").value, max = +$("f-max").value;
+          if (min > max) [min, max] = [max, min];
+          S.filter = { min, max }; fillFilter(); renderDeck();
+        };
+        function queue() {
+          const want = S.user.seek === "Men" ? "Man" : "Woman";
+          return PROFILES.filter((p) => p.g === want && !S.seen.has(p.id) && !S.blocked.has(p.id)
+            && p.age >= S.filter.min && (S.filter.max === 99 || p.age <= S.filter.max));
+        }
+        function renderDeck() {
+          const deck = $("deck");
+          if (!S.gold && S.likesToday >= LIMIT) {
+            deck.innerHTML = `<div class="x-panel"><span class="x-badge">★ Gold</span><h3>You've used all ${LIMIT} free likes today</h3><p class="x-meta">Free likes reset tomorrow. Go Gold for unlimited likes and see who already liked you.</p><button class="x-btn x-btn--gold" data-view="gold">See Gold plans</button></div>`;
+            return;
+          }
+          const q = queue();
+          const counter = S.gold ? "★ Gold · unlimited likes" : `${LIMIT - S.likesToday} of ${LIMIT} free likes left today`;
+          if (!q.length) {
+            deck.innerHTML = `<div class="x-empty"><h3>You've seen everyone nearby</h3><p>Check back later for new people.</p><button class="x-btn" id="restart">Start over</button></div><p class="x-counter">${counter}</p>`;
+            $("restart").onclick = () => { S.seen = new Set(S.matches.map((m) => m.p.id)); renderDeck(); };
+            return;
+          }
+          const p = q[0];
+          deck.innerHTML = `<article class="x-card">
+              <div class="x-ava" style="background:${grad(p.id)}" aria-hidden="true">${initials(p.name)}${p.ver ? '<span class="x-badge">✓ Verified</span>' : ""}</div>
+              <div class="x-card__body">
+                <h3>${p.name}, ${p.age}</h3>
+                <p class="x-meta">${p.town} · ${p.km} km away${p.ver ? " · Verified" : ""}</p>
+                <p>${p.bio}</p>
+                <div class="x-tags">${p.ints.map((i) => `<span class="x-mini">${i}</span>`).join("")}</div>
+              </div>
+            </article>
+            <div class="x-actions"><button class="x-btn" id="pass">✕ Pass</button><button class="x-btn x-btn--main" id="like">♥ Like</button></div>
+            <p class="x-counter">${counter}</p>`;
+          $("pass").onclick = () => { S.seen.add(p.id); renderDeck(); };
+          $("like").onclick = () => {
+            S.seen.add(p.id);
+            if (!S.gold) S.likesToday++;
+            if (p.likes) { S.matches.unshift({ p, msgs: [] }); openMatch(p); }
+            renderDeck();
+          };
+        }
+        function openMatch(p) {
+          $("match-pair").innerHTML = `<div class="x-dot-ava" style="background:${grad(0)}">${S.photo ? `<img src="${S.photo}" alt="" />` : initials(S.user.name)}</div><div class="x-dot-ava" style="background:${grad(p.id)}">${initials(p.name)}</div>`;
+          $("match-text").textContent = `You and ${p.name} like each other.`;
+          $("o-match").classList.add("is-on");
+          $("match-msg").onclick = () => { $("o-match").classList.remove("is-on"); openChat(p.id); };
+          $("match-msg").focus();
+        }
+        $("match-keep").onclick = () => $("o-match").classList.remove("is-on");
+
+        /* Matches & chat */
+        function renderMatches() {
+          const list = S.matches.filter((m) => !S.blocked.has(m.p.id));
+          $("match-list").innerHTML = list.length
+            ? list.map((m) => {
+                const last = m.msgs[m.msgs.length - 1];
+                return `<li><button class="x-mrow" data-chat="${m.p.id}"><span class="x-dot-ava" style="background:${grad(m.p.id)}">${initials(m.p.name)}</span><span><b>${m.p.name}, ${m.p.age}</b>${m.p.ver ? ' <span class="x-badge">✓</span>' : ""}<small>${last ? esc(last.t) : "New match · say hello"}</small></span></button></li>`;
+              }).join("")
+            : `<li class="x-empty">No matches yet. Like someone on Discover to get started.</li>`;
+        }
+        $("match-list").addEventListener("click", (e) => { const b = e.target.closest("[data-chat]"); if (b) openChat(+b.dataset.chat); });
+        const findMatch = (id) => S.matches.find((m) => m.p.id === id);
+        function openChat(id) { S.chat = id; show("chat"); $("chat-name").textContent = findMatch(id).p.name; renderChat(); }
+        function renderChat() {
+          const m = findMatch(S.chat);
+          $("chat-log").innerHTML = m.msgs.length
+            ? m.msgs.map((x) => `<div class="x-msg x-msg--${x.me ? "me" : "them"}">${esc(x.t)}</div>`).join("")
+            : `<p class="x-empty">You matched with ${m.p.name}. Say hello!</p>`;
+          $("chat-log").scrollTop = 1e6;
+        }
+        $("compose").onsubmit = (e) => {
+          e.preventDefault();
+          const t = $("msg").value.trim(); if (!t || S.chat == null) return;
+          const m = findMatch(S.chat), id = S.chat;
+          m.msgs.push({ me: true, t }); $("msg").value = ""; renderChat();
+          $("typing").textContent = m.p.name + " is typing…";
+          setTimeout(() => {
+            if (S.blocked.has(id)) return;
+            const n = m.msgs.filter((x) => !x.me).length;
+            m.msgs.push({ me: false, t: REPLIES[n % REPLIES.length] });
+            if (S.chat === id) { $("typing").textContent = ""; renderChat(); }
+          }, 1500);
+        };
+        const REASONS = ["Fake profile", "Asking for money", "Harassment", "Underage"];
+        function closeMenu() { $("o-menu").classList.remove("is-on"); }
+        $("chat-menu").onclick = () => {
+          const name = findMatch(S.chat).p.name;
+          $("menu-body").innerHTML = `<h2 id="menu-h">${name}</h2><button class="x-btn" id="m-report">Report ${name}</button><button class="x-btn" id="m-block">Block ${name}</button><button class="x-btn" id="m-cancel">Cancel</button>`;
+          $("o-menu").classList.add("is-on");
+          $("m-cancel").onclick = closeMenu;
+          $("m-block").onclick = () => block(name);
+          $("m-report").onclick = () => {
+            $("menu-body").innerHTML = `<h2 id="menu-h">Why are you reporting ${name}?</h2><p class="x-meta">Reports are private. ${name} won't know it was you.</p>${REASONS.map((r) => `<button class="x-btn" data-reason="${r}">${r}</button>`).join("")}<button class="x-btn" id="m-cancel2">Cancel</button>`;
+            $("m-cancel2").onclick = closeMenu;
+            $("menu-body").querySelectorAll("[data-reason]").forEach((b) => (b.onclick = () => {
+              $("menu-body").innerHTML = `<h2 id="menu-h">Thanks for telling us</h2><p>We'll review your report (${b.dataset.reason.toLowerCase()}). Do you also want to block ${name}?</p><button class="x-btn x-btn--main" id="m-block2">Block ${name}</button><button class="x-btn" id="m-done">Done</button>`;
+              $("m-block2").onclick = () => block(name);
+              $("m-done").onclick = closeMenu;
+            }));
+          };
+        };
+        function block(name) { S.blocked.add(S.chat); S.chat = null; closeMenu(); $("typing").textContent = ""; toast(name + " is blocked"); show("matches"); }
+
+        /* Gold */
+        function renderGold() {
+          const likedYou = PROFILES.filter((p) => p.likes && p.g === (S.user.seek === "Men" ? "Man" : "Woman"));
+          if (S.gold) {
+            $("gold-body").innerHTML = `<div class="x-panel"><span class="x-badge">★ Gold active</span><h3>These people liked you</h3><ul class="x-list">${likedYou.map((p) => `<li><div class="x-mrow"><span class="x-dot-ava" style="background:${grad(p.id)}">${initials(p.name)}</span><span><b>${p.name}, ${p.age}</b><small>${p.town} · ${p.km} km away</small></span></div></li>`).join("")}</ul><p class="x-meta">Unlimited likes are on. Your weekly boost runs every Friday evening.</p></div>`;
+            return;
+          }
+          $("gold-body").innerHTML = `<div class="x-stack">
+            <div class="x-panel"><span class="x-badge">★ Gold</span><h3>${likedYou.length} people already liked you</h3>
+              <ul class="checklist">
+                <li><span class="checklist__item">See who liked you</span></li>
+                <li><span class="checklist__item">Unlimited likes <small>Free is ${LIMIT} a day</small></span></li>
+                <li><span class="checklist__item">Weekly boost <small>Be seen first in your town</small></span></li>
+              </ul>
+            </div>
+            <div class="x-plans">
+              <button class="x-plan" data-plan="week" aria-pressed="${S.plan === "week"}"><b>UGX 15,000</b>per week</button>
+              <button class="x-plan" data-plan="month" aria-pressed="${S.plan === "month"}"><b>UGX 40,000</b>per month <span class="x-mini">Best value</span></button>
+            </div>
+            <p class="x-meta">Pay with mobile money</p>
+            <button class="x-btn x-btn--gold" data-pay="MTN MoMo">Pay with MTN MoMo</button>
+            <button class="x-btn x-btn--main" data-pay="Airtel Money">Pay with Airtel Money</button>
+            <p class="x-note">Simulated payment. No money moves.</p></div>`;
+          $("gold-body").querySelectorAll("[data-plan]").forEach((b) => (b.onclick = () => { S.plan = b.dataset.plan; renderGold(); }));
+          $("gold-body").querySelectorAll("[data-pay]").forEach((b) => (b.onclick = () => pay(b.dataset.pay)));
+        }
+        function pay(method) {
+          const amt = S.plan === "week" ? "UGX 15,000" : "UGX 40,000";
+          $("pay-body").innerHTML = `<h2 id="pay-h">Approve on your phone</h2><div class="x-spin" aria-hidden="true"></div><p>Enter your ${method} PIN on your phone to approve <b>${amt}</b>.</p>`;
+          $("o-pay").classList.add("is-on");
+          setTimeout(() => {
+            S.gold = true;
+            $("pay-body").innerHTML = `<span class="x-badge" style="align-self:center">★ Gold</span><h2 id="pay-h">Welcome to Gold</h2><p>Paid ${amt} with ${method}. Unlimited likes are on.</p><button class="x-btn x-btn--gold" id="pay-ok">See who liked you</button>`;
+            $("pay-ok").onclick = () => { $("o-pay").classList.remove("is-on"); renderGold(); };
+            $("pay-ok").focus();
+          }, 2000);
+        }
+
+        /* Profile */
+        function renderMe() {
+          const u = S.user;
+          $("me").innerHTML = `<article class="x-card"><div class="x-ava" style="background:${grad(0)};height:180px" aria-hidden="true">${S.photo ? `<img src="${S.photo}" alt="" />` : initials(u.name)}${S.gold ? '<span class="x-badge">★ Gold</span>' : ""}</div>
+            <div class="x-card__body"><h3>${esc(u.name)}, ${ageFrom(u.birthdate)}</h3>
+            <p class="x-meta">${u.gender} · interested in ${u.seek} · ${u.town}</p>
+            <p class="x-meta">Signed in with Google as ${S.email} (demo)</p>
+            ${u.bio ? `<p>${esc(u.bio)}</p>` : ""}
+            <div class="x-tags">${u.ints.map((i) => `<span class="x-mini">${i}</span>`).join("")}</div></div></article>`;
+        }
+        $("del-acct").onclick = () => { $("del-confirm").value = ""; $("del-go").disabled = true; $("o-del").classList.add("is-on"); };
+        $("del-cancel").onclick = () => $("o-del").classList.remove("is-on");
+        $("del-confirm").oninput = () => { $("del-go").disabled = $("del-confirm").value.trim().toUpperCase() !== "DELETE"; };
+        $("del-go").onclick = () => { $("o-del").classList.remove("is-on"); toast("Demo: account deletion only works on the live app"); };
+        $("logout").onclick = () => { S.chat = null; toast("Signed out (demo keeps your profile until you reload)"); show("welcome"); };
+
+        document.addEventListener("keydown", (e) => {
+          if (e.key === "Escape") document.querySelectorAll(".x-overlay.is-on").forEach((o) => o.id !== "o-pay" && o.classList.remove("is-on"));
+        });
+      })();
