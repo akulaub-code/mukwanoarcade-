@@ -1,0 +1,1010 @@
+// Mukwano Arcade — live version (Supabase). Loaded only when config.js has your keys.
+import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.121.0/+esm";
+
+const CFG = window.MUKWANO_CONFIG;
+const sb = createClient(CFG.SUPABASE_URL, CFG.SUPABASE_ANON_KEY, {
+  auth: { flowType: "pkce", detectSessionInUrl: true, persistSession: true, autoRefreshToken: true }
+});
+const HOME = location.origin + location.pathname;
+
+const $ = (id) => document.getElementById(id);
+const INTERESTS = ["Music", "Church", "Football", "Cooking", "Travel", "Business", "Movies", "Fitness"];
+const GRADS = [
+  "linear-gradient(135deg,#8e1b2b,#d4a017)", "linear-gradient(135deg,#5c0f1b,#c0392b)",
+  "linear-gradient(135deg,#b8860b,#8e1b2b)", "linear-gradient(135deg,#6d1a36,#e07a3f)",
+  "linear-gradient(135deg,#3d0c14,#a87500)"
+];
+const LIMIT = 20;
+const PHOTO_TYPES = {
+  "image/jpeg": 1, "image/jpg": 1, "image/png": 1, "image/webp": 1,
+  "image/heic": 1, "image/heif": 1, "image/heic-sequence": 1, "image/heif-sequence": 1
+};
+const PHOTO_EXT = /\.(jpe?g|png|webp|heic|heif)$/i;
+const PHOTO_MAX = 15 * 1024 * 1024; // raw limit; photos are shrunk to a ~1 MB JPEG before upload
+const S = { email: "", uid: null, me: null, admin: false, photoFile: null, filter: loadFilter(), gold: false, deck: [], matches: [], chat: null, chatSub: null, mode: "signup", draft: { gender: "", seek: "", intent: "", ints: [] }, plan: "week" };
+
+// Where a push alert or link wants to land (?open=chat&m=12 / matches / admin). Read before the URL is cleaned.
+const OPEN = (() => { const q = new URLSearchParams(location.search); return { open: q.get("open"), m: q.get("m") }; })();
+const TIMEOUT_MS = window.MK_TIMEOUT_MS || 15000;
+// Weak network: a request that hangs turns into an error with a Retry button instead of a spinner forever.
+function withTimeout(p, ms = TIMEOUT_MS) {
+  let t;
+  return Promise.race([
+    Promise.resolve(p).catch((e) => ({ data: null, error: { message: (e && e.message) || "NETWORK" } })),
+    new Promise((r) => (t = setTimeout(() => r({ data: null, error: { message: "TIMEOUT" } }), ms)))
+  ]).finally(() => clearTimeout(t));
+}
+function netMsg(err) {
+  if (navigator.onLine === false) return "You're offline.";
+  return /TIMEOUT|fetch|network/i.test((err && err.message) || "") ? "Your connection is slow." : "Something went wrong.";
+}
+function retryHtml(text, id) { return `<div class="x-retry" role="alert"><p>${esc(text)}</p><button class="x-btn" id="${id}" type="button">Retry</button></div>`; }
+const isOn = (v) => $("v-" + v).classList.contains("is-on");
+
+const initials = (n) => (n || "?").slice(0, 2).toUpperCase();
+const hash = (s) => { let h = 0; for (const c of String(s)) h = (h * 31 + c.charCodeAt(0)) | 0; return Math.abs(h); };
+const grad = (id) => GRADS[hash(id) % GRADS.length];
+// age in whole years from a "YYYY-MM-DD" date of birth
+function ageFrom(dob) {
+  if (!dob) return null;
+  const [y, m, d] = String(dob).split("-").map(Number);
+  const now = new Date();
+  let a = now.getFullYear() - y;
+  if (now.getMonth() + 1 < m || (now.getMonth() + 1 === m && now.getDate() < d)) a--;
+  return a;
+}
+function ymd(dt) { return dt.getFullYear() + "-" + String(dt.getMonth() + 1).padStart(2, "0") + "-" + String(dt.getDate()).padStart(2, "0"); }
+function loadFilter() {
+  try { const f = JSON.parse(localStorage.getItem("mk-age") || "{}"); return { min: f.min || 18, max: f.max || 99, ver: !!f.ver }; }
+  catch { return { min: 18, max: 99, ver: false }; }
+}
+// only ever render photos that live in this project's avatars bucket
+function safePhoto(url) {
+  return typeof url === "string" && url.startsWith(CFG.SUPABASE_URL.replace(/\/$/, "") + "/storage/v1/object/public/avatars/") ? url : "";
+}
+function avaInner(p) { const u = safePhoto(p && p.photo_url); return u ? `<img src="${esc(u)}" alt="" loading="lazy" />` : initials(p && p.name); }
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+function toast(t) { const el = $("toast"); el.textContent = t; el.classList.add("is-on"); clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.remove("is-on"), 2400); }
+function busy(btn, on, label) { if (!btn) return; btn.disabled = on; if (on) { btn.dataset.l = btn.textContent; btn.textContent = label || "Please wait…"; } else if (btn.dataset.l) btn.textContent = btn.dataset.l; }
+
+// live mode: hide demo hints
+document.querySelectorAll("[data-mode-note]").forEach((el) => (el.textContent = "18+ only"));
+
+/* ---------- navigation ---------- */
+const TABS = ["discover", "matches", "gold", "profile"];
+function show(v) {
+  document.querySelectorAll(".x-view").forEach((el) => el.classList.toggle("is-on", el.id === "v-" + v));
+  $("tabs").hidden = !(TABS.includes(v) || v === "chat");
+  document.querySelectorAll("[data-tab]").forEach((b) => b.removeAttribute("aria-current"));
+  const tb = document.querySelector(`[data-tab="${v === "chat" ? "matches" : v}"]`);
+  if (tb) tb.setAttribute("aria-current", "page");
+  if (v !== "chat") stopChat();
+  if (v === "discover") loadDeck();
+  if (v === "matches") loadMatches();
+  if (v === "gold") renderGold();
+  if (v === "profile") renderMe();
+  window.scrollTo(0, 0);
+}
+document.addEventListener("click", (e) => {
+  const t = e.target.closest("[data-view],[data-tab]");
+  if (!t) return;
+  show(t.dataset.view || t.dataset.tab);
+});
+
+/* ---------- Google sign-in ---------- */
+$("google-btn").onclick = async () => {
+  $("auth-err").textContent = "";
+  busy($("google-btn"), true, "Opening Google…");
+  const { error } = await sb.auth.signInWithOAuth({ provider: "google", options: { redirectTo: HOME } });
+  if (error) { busy($("google-btn"), false); $("auth-err").textContent = error.message; }
+  // on success the browser leaves for Google and comes back to HOME
+};
+
+// Errors Google/Supabase put in the URL when sign-in is cancelled or misconfigured
+(function showRedirectError() {
+  const q = new URLSearchParams(location.search + "&" + location.hash.replace(/^#/, ""));
+  const msg = q.get("error_description") || q.get("error");
+  if (msg) $("auth-err").textContent = "Sign-in didn't finish: " + msg.replace(/\+/g, " ");
+})();
+function cleanUrl() {
+  if (location.search || location.hash) history.replaceState(null, "", location.pathname);
+}
+
+let signedInAs = null;
+async function afterSignIn(user) {
+  if (!user || signedInAs === user.id) return;
+  signedInAs = user.id;
+  S.uid = user.id;
+  S.email = user.email || "";
+  cleanUrl();
+  const { data: prof, error } = await sb.from("profiles").select("*").eq("id", user.id).maybeSingle();
+  if (error) { signedInAs = null; $("auth-err").textContent = "Couldn't load your profile. " + error.message; show("welcome"); return; }
+  if (!prof) {
+    const g = (user.user_metadata && (user.user_metadata.given_name || user.user_metadata.full_name)) || "";
+    if (!$("s-name").value && g) $("s-name").value = String(g).split(" ")[0].slice(0, 40);
+    show("setup");
+    return;
+  }
+  S.me = prof;
+  await Promise.all([withTimeout(refreshGold(), 8000), withTimeout(refreshAdmin(), 8000)]);
+  toast("Welcome, " + prof.name);
+  signedInExtras();
+  if (!routeOpen(OPEN)) show("discover");
+  OPEN.open = null;
+}
+// After sign-in: live unread badge, and offer alerts (a card, never an automatic permission prompt)
+function signedInExtras() {
+  startInbox();
+  refreshUnread();
+  maybeAskAlerts();
+}
+function resetState() {
+  stopChat();
+  stopInbox();
+  S.matches = [];
+  updateBadge();
+  $("alerts-ask").hidden = true;
+  signedInAs = null;
+  Object.assign(S, { uid: null, email: "", me: null, gold: false, admin: false, chat: null, deck: [], matches: [], likes: [], photoFile: null });
+}
+// INITIAL_SESSION fires on load (including right after the Google redirect), SIGNED_IN on a new login.
+// Supabase warns against awaiting its own calls inside this callback, so hand off with setTimeout.
+sb.auth.onAuthStateChange((event, session) => {
+  if ((event === "INITIAL_SESSION" || event === "SIGNED_IN") && session) setTimeout(() => afterSignIn(session.user), 0);
+  if (event === "SIGNED_OUT") { resetState(); show("welcome"); }
+});
+async function refreshAdmin() {
+  const { data } = await sb.rpc("am_i_admin");
+  S.admin = data === true;
+}
+async function refreshGold() {
+  const { data } = await sb.from("subscriptions").select("expires_at").gt("expires_at", new Date().toISOString()).limit(1);
+  S.gold = !!(data && data.length);
+}
+
+/* ---------- looking for ---------- */
+const INTENTS = { "Long-term": "Looking for something long-term", "Short-term": "Looking for something short-term", "Casual": "Looking for something casual", "Not sure yet": "Not sure what they want yet" };
+const INTENT_BTN = { "Long-term": "Long-term", "Short-term": "Short-term", "Casual": "Casual / fling", "Not sure yet": "Not sure yet" };
+const intentLine = (p) => (p && INTENTS[p.intent] ? `<p class="x-intent">${INTENTS[p.intent]}</p>` : "");
+
+/* ---------- profile setup ---------- */
+$("s-ints").innerHTML = INTERESTS.map((i) => `<button class="x-tag" aria-pressed="false" data-int="${i}">${i}</button>`).join("");
+$("s-ints").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-int]"); if (!b) return;
+  const d = S.draft.ints, i = b.dataset.int;
+  if (d.includes(i)) d.splice(d.indexOf(i), 1);
+  else if (d.length >= 5) { toast("You can pick up to 5 interests"); return; }
+  else d.push(i);
+  b.setAttribute("aria-pressed", d.includes(i));
+  $("int-count").textContent = d.length + "/5 picked";
+});
+document.querySelectorAll("[data-seg]").forEach((seg) => seg.addEventListener("click", (e) => {
+  const b = e.target.closest("button"); if (!b) return;
+  S.draft[seg.dataset.seg] = b.dataset.v;
+  seg.querySelectorAll("button").forEach((x) => x.setAttribute("aria-pressed", x === b));
+}));
+$("s-bio").addEventListener("input", (e) => ($("bio-count").textContent = e.target.value.length + "/150"));
+(function limitDob() {
+  const t = new Date();
+  $("s-dob").max = ymd(new Date(t.getFullYear() - 18, t.getMonth(), t.getDate()));
+  $("s-dob").min = "1920-01-01";
+})();
+function isAllowedPhoto(file) {
+  if (!file) return false;
+  const type = String(file.type || "").toLowerCase();
+  if (PHOTO_TYPES[type]) return true;
+  // iPhone Photos sometimes omit the MIME type or send a generic binary type for HEIC.
+  if ((!type || type === "application/octet-stream") && PHOTO_EXT.test(file.name || "")) return true;
+  return false;
+}
+function checkPhoto(file) {
+  if (!file) return "";
+  if (!isAllowedPhoto(file)) return "Photo must be a JPG, PNG, WebP or iPhone HEIC image.";
+  if (file.size > PHOTO_MAX) return "Photo is too big. Use one under 15 MB.";
+  return "";
+}
+$("s-photo").addEventListener("change", (e) => {
+  const f = e.target.files[0] || null, err = checkPhoto(f);
+  $("setup-err").textContent = err;
+  S.photoFile = err ? null : f;
+  if (err) e.target.value = "";
+  $("s-photo-prev").innerHTML = S.photoFile ? `<img src="${URL.createObjectURL(S.photoFile)}" alt="" />` : "☺";
+});
+// Upload to avatars/<uid>/avatar (overwrites the old one), then save the public URL on the profile.
+async function uploadPhoto(file) {
+  const err = checkPhoto(file);
+  if (err) throw new Error(err);
+  const path = `${S.uid}/avatar`;
+  const { error: upErr } = await sb.storage.from("avatars").upload(path, await toJpeg(file, 1080), { upsert: true, contentType: "image/jpeg", cacheControl: "3600" });
+  if (upErr) throw upErr;
+  const { data } = sb.storage.from("avatars").getPublicUrl(path);
+  const url = data.publicUrl + "?v=" + Date.now();   // bust the CDN cache after a change
+  const { data: prof, error } = await sb.from("profiles").update({ photo_url: url }).eq("id", S.uid).select().single();
+  if (error) throw error;
+  S.me = prof;
+}
+$("save-setup").onclick = async () => {
+  const name = $("s-name").value.trim(), dob = $("s-dob").value, age = ageFrom(dob), town = $("s-town").value, d = S.draft;
+  let err = "";
+  if (!name) err = "Add your first name.";
+  else if (!dob) err = "Add your date of birth.";
+  else if (age < 18) err = "You must be 18 or older to use Mukwano Arcade.";
+  else if (age > 105) err = "Enter your real date of birth.";
+  else if (!d.gender) err = "Choose Man or Woman.";
+  else if (!d.seek) err = "Choose who you're interested in.";
+  else if (!d.intent) err = "Choose what you're looking for.";
+  else if (!town) err = "Choose your town.";
+  $("setup-err").textContent = err;
+  if (err) return;
+  const row = { id: S.uid, name, birthdate: dob, town, gender: d.gender, seek: d.seek, intent: d.intent, bio: $("s-bio").value.trim(), interests: d.ints.slice() };
+  busy($("save-setup"), true, "Saving…");
+  const { data, error } = await sb.from("profiles").upsert(row).select().single();
+  busy($("save-setup"), false);
+  if (error) {
+    $("setup-err").textContent = /UNDER_18/.test(error.message) ? "You must be 18 or older to use Mukwano Arcade."
+      : /BIRTHDATE_LOCKED/.test(error.message) ? "Your date of birth can't be changed."
+      : /BAD_TOWN/.test(error.message) ? "Choose your town from the list." : error.message;
+    return;
+  }
+  S.me = data;
+  if (S.photoFile) {
+    busy($("save-setup"), true, "Uploading photo…");
+    try { await uploadPhoto(S.photoFile); } catch (e) { toast("Photo not saved: " + e.message); }
+    busy($("save-setup"), false);
+    S.photoFile = null;
+  }
+  await Promise.all([withTimeout(refreshGold(), 8000), withTimeout(refreshAdmin(), 8000)]);
+  signedInExtras();
+  show("discover");
+};
+
+/* ---------- discover ---------- */
+async function likesUsedToday() {
+  // Uganda is UTC+3 all year (no daylight saving)
+  const ymd = new Date().toLocaleDateString("en-CA", { timeZone: "Africa/Kampala" });
+  const since = new Date(ymd + "T00:00:00+03:00").toISOString();
+  const { count } = await sb.from("swipes").select("*", { count: "exact", head: true })
+    .eq("swiper_id", S.me.id).eq("liked", true).gte("created_at", since);
+  return count || 0;
+}
+function fillFilter() {
+  const opts = (sel) => Array.from({ length: 82 }, (_, i) => i + 18).map((n) => `<option value="${n}"${n === sel ? " selected" : ""}>${n}${n === 99 ? "+" : ""}</option>`).join("");
+  $("f-min").innerHTML = opts(S.filter.min);
+  $("f-max").innerHTML = opts(S.filter.max);
+  $("f-ver").checked = !!S.filter.ver;
+}
+fillFilter();
+function onFilter() {
+  let min = +$("f-min").value, max = +$("f-max").value;
+  if (min > max) [min, max] = [max, min];
+  S.filter = { min, max, ver: $("f-ver").checked };
+  localStorage.setItem("mk-age", JSON.stringify(S.filter));
+  fillFilter();
+  loadDeck();
+}
+$("f-min").onchange = onFilter;
+$("f-max").onchange = onFilter;
+$("f-ver").onchange = onFilter;
+async function loadDeck() {
+  $("deck").innerHTML = `<p class="x-empty">Finding people near you…</p>`;
+  const { data, error } = await withTimeout(sb.rpc("discover", { max_rows: 20, min_age: S.filter.min, max_age: S.filter.max === 99 ? 120 : S.filter.max, only_verified: !!S.filter.ver }));
+  if (error) { $("deck").innerHTML = retryHtml(netMsg(error) + " Couldn't load profiles.", "deck-retry"); $("deck-retry").onclick = loadDeck; return; }
+  S.deck = data || [];
+  const used = S.gold ? 0 : await withTimeout(likesUsedToday(), 8000);
+  S.used = typeof used === "number" ? used : 0;
+  renderDeck();
+}
+function goldWall() {
+  $("deck").innerHTML = `<div class="x-panel"><h3>You've used all ${LIMIT} free likes today</h3><p class="x-meta">Free likes reset at midnight. Come back tomorrow, or check your matches and messages.</p><button class="x-btn" data-tab="matches">Go to matches</button></div>`;
+}
+function renderDeck() {
+  if (!S.gold && S.used >= LIMIT) return goldWall();
+  const counter = S.gold ? "★ Gold · unlimited likes" : `${LIMIT - S.used} of ${LIMIT} free likes left today`;
+  const p = S.deck[0];
+  if (!p) {
+    $("deck").innerHTML = `<div class="x-empty"><h3>You've seen everyone for now</h3><p>New people join every day. Check back later.</p><button class="x-btn" id="reload">Refresh</button></div><p class="x-counter">${counter}</p>`;
+    $("reload").onclick = loadDeck;
+    return;
+  }
+  const noPhoto = S.me && !S.me.photo_url
+    ? `<div class="x-nophoto"><b>Add a photo to like and chat</b><span class="x-meta">Real photos keep fake accounts out. Profiles without a photo aren't shown to anyone.</span><button class="x-btn x-btn--main" data-view="profile">Add a photo</button></div>` : "";
+  $("deck").innerHTML = noPhoto + `<article class="x-card">
+      <div class="x-ava" style="background:${grad(p.id)}" aria-hidden="true">${avaInner(p)}${p.verified ? '<span class="x-badge">✓ Verified</span>' : ""}</div>
+      <div class="x-card__body">
+        <h3>${esc(p.name)}, ${p.age}</h3>
+        <p class="x-meta">${esc(p.town)}${p.verified ? " · Verified" : ""}</p>
+        ${intentLine(p)}
+        ${p.bio ? `<p>${esc(p.bio)}</p>` : ""}
+        <div class="x-tags">${(p.interests || []).map((i) => `<span class="x-mini">${esc(i)}</span>`).join("")}</div>
+      </div>
+    </article>
+    <div class="x-actions"><button class="x-btn" id="pass">✕ Pass</button><button class="x-btn x-btn--main" id="like">♥ Like</button></div>
+    <p class="x-counter">${counter}</p>`;
+  $("pass").onclick = () => swipe(p, false);
+  $("like").onclick = () => swipe(p, true);
+}
+async function swipe(p, liked) {
+  $("pass").disabled = $("like").disabled = true;
+  const { error } = await sb.from("swipes").insert({ swiper_id: S.me.id, target_id: p.id, liked });
+  if (error) {
+    if (String(error.message).includes("DAILY_LIMIT")) { S.used = LIMIT; return goldWall(); }
+    if (String(error.message).includes("NO_PHOTO")) { toast("Add a profile photo first."); $("pass").disabled = $("like").disabled = false; return; }
+    if (error.code === "23505") { S.deck.shift(); return renderDeck(); }   // already swiped (e.g. two tabs)
+    toast("Something went wrong. Try again."); $("pass").disabled = $("like").disabled = false; return;
+  }
+  S.deck.shift();
+  if (liked) {
+    if (!S.gold) S.used++;
+    const [a, b] = [S.me.id, p.id].sort();
+    const { data: m } = await sb.from("matches").select("id").eq("user_a", a).eq("user_b", b).maybeSingle();
+    if (m) openMatch(p, m.id);
+  }
+  renderDeck();
+}
+function openMatch(p, matchId) {
+  $("match-pair").innerHTML = `<div class="x-dot-ava" style="background:${grad(S.me.id)}">${avaInner(S.me)}</div><div class="x-dot-ava" style="background:${grad(p.id)}">${avaInner(p)}</div>`;
+  $("match-text").textContent = `You and ${p.name} like each other.`;
+  $("o-match").classList.add("is-on");
+  $("match-msg").onclick = () => { $("o-match").classList.remove("is-on"); openChat({ match_id: matchId, other_id: p.id, name: p.name }); };
+  $("match-msg").focus();
+}
+$("match-keep").onclick = () => $("o-match").classList.remove("is-on");
+
+/* ---------- matches & chat ---------- */
+async function loadMatches() {
+  if (!S.matches.length) $("match-list").innerHTML = `<li class="x-empty">Loading…</li>`;
+  const { data, error } = await withTimeout(sb.rpc("my_matches"));
+  if (error) { $("match-list").innerHTML = `<li>${retryHtml(netMsg(error) + " Couldn't load matches.", "matches-retry")}</li>`; $("matches-retry").onclick = loadMatches; return; }
+  S.matches = data || [];
+  renderMatches();
+  updateBadge();
+  loadLikes();
+}
+const countTxt = (n) => (n > 99 ? "99+" : String(n));
+function renderMatches() {
+  $("match-list").innerHTML = S.matches.length
+    ? S.matches.map((m) => { const n = +m.unread || 0; return `<li><button class="x-mrow${n ? " is-unread" : ""}" data-chat="${m.match_id}"><span class="x-dot-ava" style="background:${grad(m.other_id)}">${avaInner(m)}</span><span><b>${esc(m.name)}, ${m.age}</b>${m.verified ? ' <span class="x-badge">✓</span>' : ""}<small>${m.last_body ? esc(m.last_body) : "New match · say hello"}</small></span>${n ? `<b class="x-count" aria-label="${n} unread">${countTxt(n)}</b>` : ""}</button></li>`; }).join("")
+    : `<li class="x-empty">No matches yet. Like someone on Discover to get started.</li>`;
+}
+// Red count on the Matches tab (phone nav and desktop sidebar are the same element)
+function updateBadge() {
+  const n = (S.matches || []).reduce((a, m) => a + (+m.unread || 0), 0);
+  document.querySelectorAll('[data-badge="matches"]').forEach((b) => { b.hidden = !n; b.textContent = n ? countTxt(n) : ""; b.setAttribute("aria-label", n + " unread"); });
+  document.title = n ? `(${countTxt(n)}) Mukwano Arcade` : "Mukwano Arcade";
+}
+async function refreshUnread() {
+  if (!S.me) return;
+  const { data, error } = await withTimeout(sb.rpc("my_matches"));
+  if (error || !S.me) return;
+  S.matches = data || [];
+  updateBadge();
+  if (isOn("matches")) renderMatches();
+}
+function markRead(mid) {
+  const m = S.matches.find((x) => String(x.match_id) === String(mid));
+  if (m) m.unread = 0;
+  updateBadge();
+  withTimeout(sb.rpc("mark_read", { mid }), 8000);
+}
+// One realtime feed for everything new: messages in any of my chats (RLS limits it to mine) and new matches.
+let INBOX = null;
+function startInbox() {
+  stopInbox();
+  INBOX = sb.channel("inbox-" + S.uid)
+    .on("postgres_changes", { event: "INSERT", schema: "public", table: "messages" }, (p) => onNewMessage(p.new))
+    .on("postgres_changes", { event: "INSERT", schema: "public", table: "matches" }, () => refreshUnread())
+    .subscribe();
+}
+function stopInbox() { if (INBOX) { sb.removeChannel(INBOX); INBOX = null; } }
+function onNewMessage(msg) {
+  if (!msg || !S.me) return;
+  const mine = msg.sender_id === S.me.id;
+  if (S.chat && String(msg.match_id) === String(S.chat.match_id) && isOn("chat")) {
+    if (!MSGS.some((x) => x.id === msg.id)) {
+      // my own message that timed out on a slow network but did arrive: swap the "not sent" bubble for it
+      const tmp = mine && MSGS.find((x) => x.state && x.body === msg.body);
+      if (tmp) MSGS[MSGS.indexOf(tmp)] = msg; else MSGS.push(msg);
+      renderChat();
+    }
+    if (!mine && document.visibilityState === "visible") markRead(msg.match_id);
+    return;
+  }
+  if (mine) return;
+  const m = S.matches.find((x) => String(x.match_id) === String(msg.match_id));
+  if (!m) return refreshUnread();
+  m.unread = (+m.unread || 0) + 1;
+  m.last_body = msg.body;
+  S.matches = [m, ...S.matches.filter((x) => x !== m)];
+  updateBadge();
+  if (isOn("matches")) renderMatches();
+}
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState !== "visible" || !S.me) return;
+  refreshUnread();
+  if (S.chat && isOn("chat")) markRead(S.chat.match_id);
+});
+window.addEventListener("online", () => {
+  if (!S.me) return;
+  refreshUnread();
+  const r = document.querySelector(".x-view.is-on .x-retry .x-btn");
+  if (r) r.click();
+});
+async function loadLikes() {
+  const { data, error } = await withTimeout(sb.rpc("my_likes"));
+  if (error) { $("likes-list").innerHTML = `<li class="x-empty">Couldn't load your likes.</li>`; return; }
+  S.likes = data || [];
+  $("likes-h").hidden = false;
+  $("likes-list").innerHTML = S.likes.length
+    ? S.likes.map((p) => `<li><button class="x-mrow" data-liked="${p.id}"><span class="x-dot-ava" style="background:${grad(p.id)}">${avaInner(p)}</span><span><b>${esc(p.name)}, ${p.age}</b>${p.verified ? ' <span class="x-badge">✓</span>' : ""}<small>${p.match_id ? '<span class="x-liked">♥ Liked you back</span> · tap to chat' : "Waiting for them · liked " + ago(p.liked_at)}</small></span></button></li>`).join("")
+    : `<li class="x-empty">People you like on Discover show up here.</li>`;
+}
+function ago(t) {
+  const d = Math.floor((Date.now() - new Date(t).getTime()) / 86400000);
+  return d <= 0 ? "today" : d === 1 ? "yesterday" : d < 7 ? d + " days ago" : new Date(t).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+}
+$("likes-list").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-liked]"); if (!b) return;
+  const p = (S.likes || []).find((x) => x.id === b.dataset.liked);
+  if (p) openProfile(p.id, p.match_id ? { match_id: p.match_id, other_id: p.id, name: p.name } : null);
+});
+$("match-list").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-chat]"); if (!b) return;
+  const m = S.matches.find((x) => String(x.match_id) === b.dataset.chat);
+  if (m) openChat(m);
+});
+let MSGS = [];
+async function openChat(m) {
+  if (!S.chat || String(S.chat.match_id) !== String(m.match_id)) $("msg").value = "";
+  S.chat = m;
+  MSGS = [];
+  show("chat");
+  $("chat-name").textContent = m.name;
+  renderGate();
+  maybeSafety();
+  await loadChat();
+}
+async function loadChat() {
+  const m = S.chat; if (!m) return;
+  $("chat-log").innerHTML = `<p class="x-empty">Loading…</p>`;
+  // newest 200, shown oldest first
+  const { data, error } = await withTimeout(sb.from("messages").select("id,sender_id,body,created_at").eq("match_id", m.match_id).order("created_at", { ascending: false }).limit(200));
+  if (S.chat !== m) return;
+  if (error) { $("chat-log").innerHTML = retryHtml(netMsg(error) + " Couldn't load messages.", "chat-retry"); $("chat-retry").onclick = loadChat; return; }
+  const pending = MSGS.filter((x) => x.state);
+  MSGS = (data || []).slice().sort((a, b) => String(a.created_at).localeCompare(String(b.created_at))).concat(pending);
+  renderChat();
+  markRead(m.match_id);
+}
+// Verified to chat: unverified people see a button to the selfie check instead of the message box.
+async function verifyStatus() {
+  const { data } = await withTimeout(sb.from("verifications").select("id,status,pose,created_at").order("created_at", { ascending: false }).limit(1), 8000);
+  return data && data[0] ? data[0].status : null;
+}
+async function renderGate() {
+  const gate = $("chat-gate"), form = $("compose"), chat = S.chat;
+  if (!S.me || S.me.verified) { gate.hidden = true; form.hidden = false; return; }
+  form.hidden = true; gate.hidden = false;
+  gate.innerHTML = `<p class="x-meta">Checking…</p>`;
+  // approved since they signed in? pick up the new badge
+  const { data: prof } = await withTimeout(sb.from("profiles").select("*").eq("id", S.uid).maybeSingle(), 8000);
+  if (prof && prof.id === S.uid) S.me = prof;
+  if (S.chat !== chat) return;
+  if (S.me.verified) { gate.hidden = true; form.hidden = false; return; }
+  const st = await verifyStatus();
+  if (S.chat !== chat) return;
+  gate.innerHTML = st === "pending"
+    ? `<p class="x-hint"><b>Selfie under review.</b> Usually approved within a few hours. You can chat as soon as your ✓ badge appears.</p>`
+    : `<button class="x-btn x-btn--main" id="gate-verify" type="button">Verify your selfie to start chatting</button><p class="x-meta">A quick selfie keeps fake accounts out. Only our team sees it.</p>`;
+  if ($("gate-verify")) $("gate-verify").onclick = goVerify;
+}
+async function goVerify() {
+  show("profile");
+  await S.verifyP;
+  $("verify").scrollIntoView({ block: "center" });
+  if ($("v-start")) $("v-start").click();
+}
+// One-time safety tips before the first chat
+function maybeSafety() {
+  try { if (localStorage.getItem("mk-safety-ok")) return; } catch (_) {}
+  $("o-safety").classList.add("is-on");
+  $("safety-ok").focus();
+}
+$("safety-ok").onclick = () => { try { localStorage.setItem("mk-safety-ok", "1"); } catch (_) {} $("o-safety").classList.remove("is-on"); };
+$("chat-name").onclick = () => S.chat && openProfile(S.chat.other_id, "inchat");
+// from = "inchat" (opened from a chat), a match object (show "Message"), or null (a like still waiting)
+async function openProfile(pid, from) {
+  $("prof-body").innerHTML = `<p class="x-empty" style="padding:24px">Loading…</p>`;
+  $("o-prof").classList.add("is-on");
+  const { data, error } = await sb.rpc("match_profile", { pid });
+  const p = data && data[0];
+  if (error || !p) { $("prof-body").innerHTML = `<div class="x-card__body"><p>Couldn't load this profile.</p><button class="x-btn" id="prof-close">Close</button></div>`; $("prof-close").onclick = closeProfile; return; }
+  $("prof-body").innerHTML = `<div class="x-ava" style="background:${grad(p.id)}" aria-hidden="true">${avaInner(p)}${p.verified ? '<span class="x-badge">✓ Verified</span>' : ""}</div>
+    <div class="x-card__body">
+      <h3>${esc(p.name)}, ${p.age}</h3>
+      <p class="x-meta">${esc(p.town || "")}${p.verified ? " · Verified" : ""}</p>
+      ${intentLine(p)}
+      ${p.bio ? `<p>${esc(p.bio)}</p>` : ""}
+      <div class="x-tags">${(p.interests || []).map((i) => `<span class="x-mini">${esc(i)}</span>`).join("")}</div>
+      ${from && from !== "inchat" ? `<button class="x-btn x-btn--main" id="prof-chat">Message ${esc(p.name)}</button>` : ""}
+      ${!from ? `<p class="x-meta">You liked ${esc(p.name)}. If they like you back, you'll match and can chat.</p>` : ""}
+      <button class="x-btn${from && from !== "inchat" ? "" : " x-btn--main"}" id="prof-close">${from === "inchat" ? "Back to chat" : "Close"}</button>
+    </div>`;
+  $("prof-close").onclick = closeProfile;
+  if ($("prof-chat")) $("prof-chat").onclick = () => { closeProfile(); openChat(from); };
+}
+function closeProfile() { $("o-prof").classList.remove("is-on"); }
+$("o-prof").addEventListener("click", (e) => { if (e.target.id === "o-prof") closeProfile(); });
+function stopChat() { if (S.chatSub) { sb.removeChannel(S.chatSub); S.chatSub = null; } }
+function renderChat() {
+  if (!S.chat) return;
+  $("chat-log").innerHTML = MSGS.length
+    ? MSGS.map((x) => {
+        const st = x.state === "failed" ? " x-msg--failed" : x.state === "sending" ? " x-msg--sending" : "";
+        const b = `<div class="x-msg x-msg--${x.sender_id === S.me.id ? "me" : "them"}${st}">${esc(x.body)}</div>`;
+        return x.state === "failed" ? b + `<button class="x-msg-retry" type="button" data-retry-msg="${esc(x.id)}">Not sent · Tap to retry</button>` : b;
+      }).join("")
+    : `<p class="x-empty">You matched with ${esc(S.chat.name)}. Say hello!</p>`;
+  $("chat-log").scrollTop = 1e6;
+}
+let TMP = 0;
+$("compose").onsubmit = (e) => {
+  e.preventDefault();
+  const body = $("msg").value.trim(); if (!body || !S.chat) return;
+  $("msg").value = "";
+  sendMsg(body);
+};
+$("chat-log").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-retry-msg]"); if (!b) return;
+  const tmp = MSGS.find((x) => x.id === b.dataset.retryMsg);
+  if (tmp) sendMsg(tmp.body, tmp);
+});
+async function sendMsg(body, tmp) {
+  const chat = S.chat;
+  if (!tmp) { tmp = { id: "tmp-" + ++TMP, sender_id: S.me.id, body, state: "sending" }; MSGS.push(tmp); }
+  else tmp.state = "sending";
+  renderChat();
+  const { data, error } = await withTimeout(sb.from("messages").insert({ match_id: chat.match_id, sender_id: S.me.id, body }).select().single());
+  if (S.chat !== chat) return;
+  const i = MSGS.indexOf(tmp);
+  if (i < 0) return;   // realtime already delivered it
+  if (error) {
+    const m = error.message || "";
+    if (/RATE_LIMIT|NO_PHOTO|NOT_VERIFIED/.test(m)) {
+      MSGS.splice(i, 1); renderChat();
+      if (!$("msg").value) $("msg").value = body;
+      toast(/RATE_LIMIT/.test(m) ? "Slow down: max 20 messages a minute." : /NO_PHOTO/.test(m) ? "Add a profile photo first." : "Verify your selfie to start chatting.");
+      if (/NOT_VERIFIED/.test(m)) { S.me.verified = false; renderGate(); }
+      return;
+    }
+    tmp.state = "failed"; renderChat(); return;
+  }
+  if (MSGS.some((x) => x.id === data.id)) MSGS.splice(i, 1); else MSGS[i] = data;
+  renderChat();
+}
+const REASONS = ["Fake profile", "Asking for money", "Harassment", "Underage", "Other"];
+function closeMenu() { $("o-menu").classList.remove("is-on"); }
+$("chat-menu").onclick = () => {
+  const name = esc(S.chat.name);
+  $("menu-body").innerHTML = `<h2 id="menu-h">${name}</h2><button class="x-btn" id="m-unmatch">Unmatch ${name}</button><button class="x-btn" id="m-report">Report ${name}</button><button class="x-btn" id="m-block">Block ${name}</button><p class="x-err" id="rep-err" role="alert"></p><button class="x-btn" id="m-cancel">Cancel</button>`;
+  $("o-menu").classList.add("is-on");
+  $("m-cancel").onclick = closeMenu;
+  $("m-block").onclick = block;
+  $("m-unmatch").onclick = () => {
+    $("menu-body").innerHTML = `<h2 id="menu-h">Unmatch ${name}?</h2><p class="x-meta">Your chat is deleted for both of you and you won't see each other again. This can't be undone.</p><p class="x-err" id="um-err" role="alert"></p><button class="x-btn x-btn--danger" id="m-um-go" type="button">Unmatch</button><button class="x-btn" id="m-um-cancel" type="button">Cancel</button>`;
+    $("m-um-cancel").onclick = closeMenu;
+    $("m-um-go").onclick = async () => {
+      const chat = S.chat; if (!chat) return closeMenu();
+      busy($("m-um-go"), true, "Unmatching…");
+      const { error } = await withTimeout(sb.rpc("unmatch", { mid: chat.match_id }));
+      busy($("m-um-go"), false);
+      if (error && !/NOT_A_MATCH/.test(error.message || "")) { $("um-err").textContent = "Couldn't unmatch. " + netMsg(error) + " Try again."; return; }
+      S.matches = S.matches.filter((x) => String(x.match_id) !== String(chat.match_id));
+      updateBadge();
+      S.chat = null; closeMenu(); toast("You unmatched " + chat.name); show("matches");
+    };
+  };
+  $("m-report").onclick = () => {
+    $("menu-body").innerHTML = `<h2 id="menu-h">Why are you reporting ${name}?</h2><p class="x-meta">Reports are private. ${name} won't know it was you.</p>${REASONS.map((r) => `<button class="x-btn" data-reason="${r}">${r}</button>`).join("")}<p class="x-err" id="rep-err" role="alert"></p><button class="x-btn" id="m-cancel2">Cancel</button>`;
+    $("m-cancel2").onclick = closeMenu;
+    $("menu-body").querySelectorAll("[data-reason]").forEach((b) => (b.onclick = async () => {
+      const chat = S.chat; if (!chat || !S.me) return;
+      $("menu-body").querySelectorAll("[data-reason]").forEach((x) => (x.disabled = true));
+      const { error } = await withTimeout(sb.from("reports").insert({ reporter_id: S.me.id, reported_id: chat.other_id, reason: b.dataset.reason }));
+      if (error && error.code !== "23505") {
+        $("menu-body").querySelectorAll("[data-reason]").forEach((x) => (x.disabled = false));
+        if ($("rep-err")) $("rep-err").textContent = "Couldn't send your report. " + netMsg(error) + " Try again.";
+        return;
+      }
+      $("menu-body").innerHTML = `<h2 id="menu-h">Thanks for telling us</h2><p>We'll review your report. Do you also want to block ${name}?</p><button class="x-btn x-btn--main" id="m-block2">Block ${name}</button><button class="x-btn" id="m-done">Done</button>`;
+      $("m-block2").onclick = block;
+      $("m-done").onclick = closeMenu;
+    }));
+  };
+};
+async function block() {
+  const chat = S.chat; if (!chat || !S.me) return;
+  const name = chat.name;
+  const btn = $("m-block") || $("m-block2");
+  busy(btn, true, "Blocking…");
+  const { error } = await withTimeout(sb.from("blocks").insert({ blocker_id: S.me.id, blocked_id: chat.other_id }));
+  busy(btn, false);
+  if (error && error.code !== "23505") {
+    const msg = "Couldn't block " + name + ". " + netMsg(error) + " Try again.";
+    const errEl = $("rep-err") || $("um-err");
+    if (errEl) errEl.textContent = msg; else toast(msg);
+    return;
+  }
+  S.chat = null; closeMenu(); toast(name + " is blocked"); show("matches");
+}
+
+/* ---------- Gold ---------- */
+async function renderGold() {
+  await refreshGold();
+  const { data: liked } = await sb.rpc("liked_me");
+  const n = (liked || []).length;
+  if (S.gold) {
+    $("gold-body").innerHTML = `<div class="x-panel"><span class="x-badge">★ Gold active</span><h3>${n ? "These people liked you" : "No new likes yet"}</h3><ul class="x-list">${(liked || []).map((p) => `<li><div class="x-mrow"><span class="x-dot-ava" style="background:${grad(p.id)}">${avaInner(p)}</span><span><b>${esc(p.name)}, ${p.age}</b><small>${esc(p.town)}</small></span></div></li>`).join("")}</ul><p class="x-meta">Unlimited likes are on.</p></div>`;
+    return;
+  }
+  $("gold-body").innerHTML = `<div class="x-stack">
+    <div class="x-panel"><span class="x-badge">★ Gold</span><h3>${n} ${n === 1 ? "person has" : "people have"} already liked you</h3>
+      <ul class="checklist">
+        <li><span class="checklist__item">See who liked you</span></li>
+        <li><span class="checklist__item">Unlimited likes <small>Free is ${LIMIT} a day</small></span></li>
+        <li><span class="checklist__item">Weekly boost <small>Be seen first in your town</small></span></li>
+      </ul>
+    </div>
+    <div class="x-panel"><span class="x-badge">Coming soon</span><h3>Gold is on its way</h3><p class="x-meta">Everything else in Mukwano Arcade is free. We'll let you know the moment Gold opens.</p></div></div>`;
+  $("gold-body").querySelectorAll("[data-plan]").forEach((b) => (b.onclick = () => { S.plan = b.dataset.plan; renderGold(); }));
+  $("gold-body").querySelectorAll("[data-pay]").forEach((b) => (b.onclick = () => pay(b.dataset.pay)));
+}
+function pay(method) {
+  // Payments go live once the Mobile Money processor is connected (server-side Edge Function + webhook).
+  $("pay-body").innerHTML = `<h2 id="pay-h">Gold is coming soon</h2><p>${esc(method)} payments open shortly. We'll let you know as soon as Gold is live.</p><button class="x-btn x-btn--main" id="pay-ok">OK</button>`;
+  $("o-pay").classList.add("is-on");
+  $("pay-ok").onclick = () => $("o-pay").classList.remove("is-on");
+}
+
+/* ---------- profile ---------- */
+function renderMe() {
+  const u = S.me; if (!u) return;
+  $("me").innerHTML = `<article class="x-card"><div class="x-ava" style="background:${grad(u.id)};height:180px" aria-hidden="true">${avaInner(u)}${S.gold ? '<span class="x-badge">★ Gold</span>' : ""}</div>
+    <div class="x-card__body"><h3>${esc(u.name)}, ${ageFrom(u.birthdate)}</h3>
+    <p class="x-meta">${esc(u.gender)} · interested in ${esc(u.seek)} · ${esc(u.town)}${u.verified ? " · ✓ Verified" : ""}</p>
+    <p class="x-meta">Signed in with Google${S.email ? " as " + esc(S.email) : ""}</p>
+    ${u.bio ? `<p>${esc(u.bio)}</p>` : ""}
+    <div class="x-tags">${(u.interests || []).map((i) => `<span class="x-mini">${esc(i)}</span>`).join("")}</div>
+    <div class="x-field"><span>Looking for${u.intent ? "" : ' <small class="x-meta">pick one so the right people find you</small>'}</span>
+      <div class="x-seg" id="me-intent">${Object.keys(INTENT_BTN).map((k) => `<button aria-pressed="${u.intent === k}" data-v="${k}">${INTENT_BTN[k]}</button>`).join("")}</div></div>
+    <div class="x-field"><label for="p-town-q">Town${window.MK_TOWNS && !window.MK_TOWNS.isKnown(u.town) ? ' <small class="x-meta">pick yours from the list</small>' : ""}</label>
+      <input class="x-input x-town-q" id="p-town-q" type="search" placeholder="Search: Ntinda, Gulu, Mbarara…" autocomplete="off" aria-label="Search towns" />
+      <select id="p-town" aria-label="Town"></select>
+      <small class="x-meta" data-town-none hidden>No town with that name. Pick the nearest one, or "Other".</small>
+      <button class="x-btn" id="p-town-save" type="button" disabled>Save town</button></div></div></article>`;
+  if (window.MK_TOWNS) {
+    window.MK_TOWNS.wire($("p-town-q"), $("p-town"), u.town);
+    const dirty = () => { $("p-town-save").disabled = !$("p-town").value || $("p-town").value === S.me.town; };
+    $("p-town").addEventListener("change", dirty); $("p-town-q").addEventListener("input", dirty);
+    $("p-town-save").onclick = async () => {
+      const town = $("p-town").value; if (!town) return;
+      busy($("p-town-save"), true, "Saving…");
+      const { data, error } = await withTimeout(sb.from("profiles").update({ town }).eq("id", S.uid).select().single());
+      busy($("p-town-save"), false);
+      if (error) { toast(/BAD_TOWN/.test(error.message || "") ? "Choose your town from the list." : "Couldn't save. " + netMsg(error)); return; }
+      S.me = data; renderMe(); toast("Town saved");
+    };
+  }
+  $("me-intent").onclick = async (e) => {
+    const b = e.target.closest("button"); if (!b || b.dataset.v === S.me.intent) return;
+    const { data, error } = await sb.from("profiles").update({ intent: b.dataset.v }).eq("id", S.uid).select().single();
+    if (error) { toast("Couldn't save. Try again."); return; }
+    S.me = data; renderMe(); toast("Saved");
+  };
+  $("admin").hidden = !S.admin;
+  if (S.admin) renderAdmin();
+  S.verifyP = renderVerify();
+  renderAlertsPref();
+}
+
+/* ---------- push alerts (new match, new message; admins: new selfie to review) ---------- */
+const IOS = /iphone|ipad|ipod/i.test(navigator.userAgent);
+const PUSH_OK = "serviceWorker" in navigator && "PushManager" in window && "Notification" in window && window.isSecureContext && !!CFG.VAPID_PUBLIC_KEY;
+function b64u(s) { const b = atob((s + "=".repeat((4 - (s.length % 4)) % 4)).replace(/-/g, "+").replace(/_/g, "/")); return Uint8Array.from(b, (c) => c.charCodeAt(0)); }
+async function currentSub() {
+  if (!PUSH_OK) return null;
+  try { const r = await navigator.serviceWorker.getRegistration(); return r ? await r.pushManager.getSubscription() : null; } catch (_) { return null; }
+}
+async function saveSub(sub) {
+  const j = sub.toJSON();
+  const { error } = await withTimeout(sb.rpc("save_push_subscription", { p_endpoint: j.endpoint, p_keys: j.keys }));
+  return !error;
+}
+async function enableAlerts(btn) {
+  if (!PUSH_OK) { toast(IOS ? "On iPhone, add Mukwano to your Home Screen first, then turn on alerts there." : "This browser can't show alerts."); return; }
+  busy(btn, true, "Turning on…");
+  try {
+    let perm = Notification.permission;
+    if (perm === "default") perm = await Notification.requestPermission();
+    if (perm !== "granted") { $("alerts-ask").hidden = true; toast("Alerts are blocked. Allow notifications for this site in your browser settings."); return; }
+    if (!(await navigator.serviceWorker.getRegistration())) await navigator.serviceWorker.register("/sw.js");
+    const reg = await withTimeout(navigator.serviceWorker.ready, 10000);
+    if (!reg || !reg.pushManager) throw new Error("no service worker");
+    let sub = await reg.pushManager.getSubscription();
+    if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64u(CFG.VAPID_PUBLIC_KEY) });
+    if (!(await saveSub(sub))) throw new Error("save failed");
+    $("alerts-ask").hidden = true;
+    toast("Alerts are on");
+  } catch (_) {
+    toast("Couldn't turn on alerts. Check your connection and try again.");
+  } finally { busy(btn, false); renderAlertsPref(); }
+}
+async function disableAlerts(btn) {
+  busy(btn, true, "Turning off…");
+  const sub = await currentSub();
+  if (sub) { await withTimeout(sb.rpc("delete_push_subscription", { p_endpoint: sub.endpoint }), 8000); try { await sub.unsubscribe(); } catch (_) {} }
+  busy(btn, false);
+  toast("Alerts are off on this phone");
+  renderAlertsPref();
+}
+// Signing out (or deleting the account) stops alerts on this phone, so the next person never gets yours.
+async function dropAlerts() {
+  const sub = await currentSub(); if (!sub) return;
+  await withTimeout(sb.rpc("delete_push_subscription", { p_endpoint: sub.endpoint }), 5000);
+  try { await sub.unsubscribe(); } catch (_) {}
+}
+async function maybeAskAlerts() {
+  if (!PUSH_OK || Notification.permission === "denied") return;
+  const sub = Notification.permission === "granted" ? await currentSub() : null;
+  if (sub) { saveSub(sub); return; }   // already on: keep this phone linked to whoever is signed in
+  let later = 0; try { later = +localStorage.getItem("mk-alerts-later") || 0; } catch (_) {}
+  if (Date.now() - later < 7 * 864e5) return;
+  $("alerts-ask").hidden = false;
+}
+$("alerts-on").onclick = () => enableAlerts($("alerts-on"));
+$("alerts-later").onclick = () => { try { localStorage.setItem("mk-alerts-later", String(Date.now())); } catch (_) {} $("alerts-ask").hidden = true; };
+async function renderAlertsPref() {
+  const box = $("alerts-pref"); if (!box || !S.me) return;
+  let h, btn = "";
+  if (!PUSH_OK) h = `<h3>Alerts</h3><p class="x-meta">${IOS ? "On iPhone, add Mukwano Arcade to your Home Screen (Share, then Add to Home Screen) and open it from there to turn on alerts." : "This browser can't show alerts. Chrome on Android works best."}</p>`;
+  else if (Notification.permission === "denied") h = `<h3>Alerts are blocked</h3><p class="x-meta">Allow notifications for this site in your browser settings, then come back here.</p>`;
+  else if (await currentSub()) { h = `<h3>Alerts are on</h3><p class="x-meta">You get a ping on this phone for new matches and messages. Message text is never shown.</p>`; btn = `<button class="x-btn" id="alerts-off" type="button">Turn off alerts</button>`; }
+  else { h = `<h3>Alerts are off</h3><p class="x-meta">Get a ping on this phone for new matches and messages. Message text is never shown.</p>`; btn = `<button class="x-btn x-btn--main" id="alerts-on2" type="button">Turn on alerts</button>`; }
+  box.innerHTML = `<div class="x-panel">${h}${btn}</div>`;
+  if ($("alerts-off")) $("alerts-off").onclick = () => disableAlerts($("alerts-off"));
+  if ($("alerts-on2")) $("alerts-on2").onclick = () => enableAlerts($("alerts-on2"));
+}
+
+/* ---------- links from alerts: ?open=chat&m=12 | matches | admin ---------- */
+function routeOpen(o) {
+  if (!S.me || !o || !o.open) return false;
+  if (o.open === "chat" && /^\d+$/.test(o.m || "")) { openChatById(o.m); return true; }
+  if (o.open === "matches") { show("matches"); return true; }
+  if (o.open === "admin" && S.admin) { show("profile"); setTimeout(() => { const q = $("admin-queue") || $("admin"); q.scrollIntoView({ block: "start" }); }, 900); return true; }
+  return false;
+}
+async function openChatById(mid) {
+  await refreshUnread();
+  const m = S.matches.find((x) => String(x.match_id) === String(mid));
+  if (m) openChat(m); else show("matches");
+}
+if ("serviceWorker" in navigator) navigator.serviceWorker.addEventListener("message", (e) => {
+  if (!e.data || e.data.type !== "mk-open") return;
+  const q = new URL(e.data.url, location.origin).searchParams;
+  routeOpen({ open: q.get("open"), m: q.get("m") });
+});
+
+/* ---------- selfie verification ---------- */
+const VSTEP = { req: null };
+async function renderVerify() {
+  const box = $("verify"); const u = S.me; if (!u) return;
+  if (u.verified) { box.innerHTML = `<div class="x-panel"><span class="x-badge">✓ Verified</span><p class="x-meta">Your profile shows the Verified badge.</p></div>`; return; }
+  if (!u.photo_url) { box.innerHTML = `<div class="x-panel"><h3>Get verified</h3><p class="x-meta">Add a profile photo first, then take a quick selfie to get the ✓ badge.</p></div>`; return; }
+  const { data } = await withTimeout(sb.from("verifications").select("id,status,pose,created_at").order("created_at", { ascending: false }).limit(1), 10000);
+  const last = data && data[0];
+  if (last && last.status === "pending") { box.innerHTML = `<div class="x-panel"><h3>Selfie under review</h3><p class="x-meta">Usually approved within a few hours. Your ✓ badge appears once it's approved, and then you can chat with your matches.</p></div>`; return; }
+  const rejected = last && last.status === "rejected";
+  box.innerHTML = `<div class="x-panel"><h3>Get the ✓ Verified badge</h3>
+    <p class="x-meta">${rejected ? "Your last selfie wasn't approved. Make sure your face is clear and you're doing the pose. " : ""}You need the badge to chat with your matches. Take a quick selfie doing a pose we pick. Only our team sees it. Verified profiles show first in Discover.</p>
+    <button class="x-btn x-btn--main" id="v-start">Start verification</button></div>`;
+  $("v-start").onclick = startVerify;
+}
+async function startVerify() {
+  busy($("v-start"), true, "Getting your pose…");
+  const { data, error } = await sb.rpc("start_verification");
+  if (error) {
+    const m = error.message || "";
+    toast(/TOO_MANY/.test(m) ? "Too many tries today. Try again tomorrow." : /PENDING/.test(m) ? "Your selfie is already under review." : "Couldn't start. Try again.");
+    return renderVerify();
+  }
+  VSTEP.req = data[0];
+  $("verify").innerHTML = `<div class="x-panel"><h3>Copy this pose</h3><p class="x-pose">${esc(VSTEP.req.pose)}</p>
+    <p class="x-meta">Use your front camera. Face clearly visible, good light, no sunglasses or filters.</p>
+    <label class="x-btn x-btn--main" for="v-file">Take selfie</label>
+    <input type="file" id="v-file" accept="image/*" capture="user" hidden />
+    <button class="x-btn" id="v-cancel">Cancel</button></div>`;
+  $("v-cancel").onclick = renderVerify;
+  $("v-file").onchange = async (e) => {
+    const f = e.target.files[0]; e.target.value = ""; if (!f) return;
+    if (!isAllowedPhoto(f)) return toast("That isn't a photo.");
+    $("verify").querySelector(".x-panel").insertAdjacentHTML("beforeend", `<p class="x-meta" id="v-up">Uploading…</p>`);
+    try {
+      const jpg = await toJpeg(f, 1280);
+      const path = `${S.uid}/${VSTEP.req.id}.jpg`;
+      const { error: upErr } = await sb.storage.from("selfies").upload(path, jpg, { upsert: true, contentType: "image/jpeg" });
+      if (upErr) throw upErr;
+      const { error: subErr } = await sb.rpc("submit_verification", { vid: VSTEP.req.id });
+      if (subErr) throw subErr;
+      toast("Selfie sent. Usually approved within a few hours.");
+    } catch (x) { toast("Selfie not sent: " + (x.message || x)); }
+    renderVerify();
+  };
+}
+// shrink and convert any photo (including iPhone HEIC, when the browser can decode it) to a JPEG under ~1 MB
+function jpegFromSource(src, maxSide) {
+  const w = src.naturalWidth || src.width, h = src.naturalHeight || src.height;
+  if (!w || !h) throw new Error("Couldn't read the photo");
+  const k = Math.min(1, maxSide / Math.max(w, h));
+  const c = document.createElement("canvas"); c.width = Math.round(w * k); c.height = Math.round(h * k);
+  const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height); g.drawImage(src, 0, 0, c.width, c.height);
+  return new Promise((resolve, reject) => {
+    c.toBlob((b) => (b ? resolve(b) : reject(new Error("Couldn't read the photo"))), "image/jpeg", 0.85);
+  });
+}
+async function toJpeg(file, maxSide) {
+  if (window.createImageBitmap) {
+    try {
+      const bmp = await createImageBitmap(file);
+      try { return await jpegFromSource(bmp, maxSide); }
+      finally { if (bmp.close) bmp.close(); }
+    } catch (_) { /* fall through to Image(); some browsers can't bitmap HEIC */ }
+  }
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file); const img = new Image();
+    img.onload = () => {
+      jpegFromSource(img, maxSide).then(resolve, reject).finally(() => URL.revokeObjectURL(url));
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error("Couldn't read that photo. Try a JPG or PNG.")); };
+    img.src = url;
+  });
+}
+$("p-photo").addEventListener("change", async (e) => {
+  const f = e.target.files[0]; e.target.value = "";
+  if (!f) return;
+  const err = checkPhoto(f);
+  if (err) { toast(err); return; }
+  toast("Uploading photo…");
+  try { await uploadPhoto(f); toast("Photo updated"); renderMe(); } catch (x) { toast("Photo not saved: " + x.message); }
+});
+
+/* ---------- admin (only visible to users in the admins table; the database checks it too) ---------- */
+async function renderAdmin() {
+  $("admin").innerHTML = `<div class="x-panel"><h3>Admin · Reports</h3><p class="x-meta">Loading…</p></div>`;
+  const [{ data: vq }, { data: hid }, { data: ic }, { data: aa }] = await Promise.all([sb.rpc("admin_verifications"), sb.rpc("admin_hidden"), sb.rpc("admin_intent_counts"), sb.rpc("admin_auto_approvals")].map((p) => withTimeout(p)));
+  const queue = vq || [], hidden = hid || [], autos = aa || [];
+  const alertsOn = !!(await currentSub());
+  const waited = (t) => { const h = Math.floor((Date.now() - new Date(t).getTime()) / 3600000); return h < 1 ? "just now" : h < 24 ? h + " h" : Math.floor(h / 24) + " d"; };
+  const signed = {};
+  if (queue.length) {
+    const { data: urls } = await sb.storage.from("selfies").createSignedUrls(queue.map((v) => v.selfie_path), 600);
+    (urls || []).forEach((x) => { if (x.signedUrl) signed[x.path] = x.signedUrl; });
+  }
+  const { data, error } = await sb.rpc("admin_reports");
+  if (error) { $("admin").innerHTML = `<div class="x-panel"><h3>Admin</h3><p class="x-meta">${esc(error.message)}</p></div>`; return; }
+  const rows = data || [];
+  const vHtml = `<div class="x-panel" id="admin-queue"><h3>Admin · Verify selfies (${queue.length})</h3>${alertsOn ? "" : `<p class="x-hint">Turn on alerts above to get a ping on this phone when a new selfie arrives. People are told it's usually approved within a few hours.</p>`}${queue.length ? queue.map((v) => `
+    <div class="x-admin-item">
+      <b>${esc(v.name)}, ${v.age}</b>
+      <span class="x-meta">Waiting <span class="${Date.now() - new Date(v.submitted_at).getTime() > 3 * 3600000 ? "x-wait" : ""}">${waited(v.submitted_at)}</span> · Pose asked: ${esc(v.pose)}</span>
+      <div class="x-compare">
+        <figure>${safePhoto(v.photo_url) ? `<img src="${esc(safePhoto(v.photo_url))}" alt="Profile photo" />` : ""}<figcaption>Profile photo</figcaption></figure>
+        <figure>${signed[v.selfie_path] ? `<img src="${esc(signed[v.selfie_path])}" alt="Selfie" />` : ""}<figcaption>Selfie</figcaption></figure>
+      </div>
+      <div class="x-row2">
+        <button class="x-btn x-btn--main" data-vok="${v.id}">Approve ✓</button>
+        <button class="x-btn" data-vno="${v.id}">Reject</button>
+      </div>
+    </div>`).join("") : `<p class="x-meta">No selfies waiting.</p>`}</div>`;
+  const hHtml = hidden.length ? `<div class="x-panel"><h3>Admin · Hidden by reports (${hidden.length})</h3><p class="x-meta">3+ people reported these as fake, so they're out of Discover. Restore only if you're sure they're real.</p>${hidden.map((h) => `
+    <div class="x-admin-item"><b>${esc(h.name)} ${h.verified ? "✓" : ""}</b><span class="x-meta">${h.fake_reports} fake-profile reports</span>
+      <button class="x-btn" data-restore="${esc(h.id)}">Restore to Discover</button></div>`).join("")}</div>` : "";
+  const cnt = {}, tot = { all: 0, Man: 0, Woman: 0 };
+  (ic || []).forEach((r) => { const c = (cnt[r.intent] = cnt[r.intent] || { all: 0, Man: 0, Woman: 0 }); c.all += +r.people; c[r.gender] = (c[r.gender] || 0) + +r.people; tot.all += +r.people; tot[r.gender] = (tot[r.gender] || 0) + +r.people; });
+  const cats = [...Object.keys(INTENT_BTN), "Not chosen"];
+  const iHtml = `<div class="x-panel"><h3>Admin · Looking for (${tot.all} people)</h3><table class="x-ctable"><thead><tr><th>Category</th><th>All</th><th>Men</th><th>Women</th></tr></thead><tbody>${cats.map((k) => { const c = cnt[k] || { all: 0, Man: 0, Woman: 0 }; return `<tr><td>${esc(INTENT_BTN[k] || k)}</td><td>${c.all}</td><td>${c.Man || 0}</td><td>${c.Woman || 0}</td></tr>`; }).join("")}<tr><td><b>Total</b></td><td><b>${tot.all}</b></td><td><b>${tot.Man || 0}</b></td><td><b>${tot.Woman || 0}</b></td></tr></tbody></table></div>`;
+  const aHtml = autos.length ? `<div class="x-panel"><h3>Admin · Auto-approved (${autos.length})</h3><p class="x-meta">Approved by the automatic check in the last 30 days. Revoke if the selfie doesn't match.</p>${autos.map((a) => `
+    <div class="x-admin-item"><b>${esc(a.name)}, ${a.age} ${a.verified ? "✓" : ""}</b><span class="x-meta">Score ${a.face_score == null ? "–" : Number(a.face_score).toFixed(2)} · ${new Date(a.reviewed_at).toLocaleDateString("en-GB")}</span>
+      ${a.verified ? `<button class="x-btn x-btn--danger" data-revoke="${a.id}">Revoke ✓</button>` : ""}</div>`).join("")}</div>` : "";
+  $("admin").innerHTML = iHtml + vHtml + aHtml + hHtml + `<div class="x-panel"><h3>Admin · Reports (${rows.filter((r) => r.status === "open").length} open)</h3>${rows.length ? rows.map((r) => `
+    <div class="x-admin-item">
+      <b>${esc(r.reported_name || "Deleted user")} ${r.reported_verified ? "✓" : ""}</b>
+      <span class="x-meta">${esc(r.reason)} · reported by ${esc(r.reporter_name || "deleted user")} · ${new Date(r.created_at).toLocaleDateString("en-GB")} · ${esc(r.status)}</span>
+      <div class="x-row2">
+        <button class="x-btn" data-verify="${esc(r.reported_id)}" data-v="${r.reported_verified ? "0" : "1"}">${r.reported_verified ? "Remove ✓" : "Verify ✓"}</button>
+        <button class="x-btn" data-close="${r.id}"${r.status === "open" ? "" : " disabled"}>Mark reviewed</button>
+      </div>
+    </div>`).join("") : `<p class="x-meta">No reports yet.</p>`}</div>`;
+  $("admin").querySelectorAll("[data-vok],[data-vno]").forEach((b) => (b.onclick = async () => {
+    const ok = !!b.dataset.vok;
+    const { error: e } = await sb.rpc("admin_review_verification", { vid: +(b.dataset.vok || b.dataset.vno), approve: ok });
+    toast(e ? e.message : ok ? "Approved ✓" : "Rejected"); renderAdmin();
+  }));
+  $("admin").querySelectorAll("[data-revoke]").forEach((b) => (b.onclick = async () => {
+    if (!confirm("Remove this person's ✓ badge? They won't be able to chat until verified again.")) return;
+    const { error: e } = await withTimeout(sb.rpc("admin_revoke_verification", { vid: +b.dataset.revoke }));
+    toast(e ? e.message : "Badge removed"); renderAdmin();
+  }));
+  $("admin").querySelectorAll("[data-restore]").forEach((b) => (b.onclick = async () => {
+    const { error: e } = await sb.rpc("admin_close_reports_on", { uid: b.dataset.restore, new_status: "dismissed" });
+    toast(e ? e.message : "Restored"); renderAdmin();
+  }));
+  $("admin").querySelectorAll("[data-verify]").forEach((b) => (b.onclick = async () => {
+    const { error: e } = await sb.rpc("admin_set_verified", { uid: b.dataset.verify, value: b.dataset.v === "1" });
+    toast(e ? e.message : "Saved"); renderAdmin();
+  }));
+  $("admin").querySelectorAll("[data-close]").forEach((b) => (b.onclick = async () => {
+    const { error: e } = await sb.rpc("admin_set_report_status", { report_id: +b.dataset.close, new_status: "reviewed" });
+    toast(e ? e.message : "Marked reviewed"); renderAdmin();
+  }));
+}
+
+$("logout").onclick = async () => {
+  busy($("logout"), true, "Signing out…");
+  await withTimeout(dropAlerts(), 6000);
+  await sb.auth.signOut();          // fires SIGNED_OUT, which resets state and shows the welcome screen
+  busy($("logout"), false);
+  resetState(); show("welcome"); toast("Signed out");
+};
+
+/* ---------- delete my account ---------- */
+// Removes the user's own files first (Storage API), then deletes the auth user;
+// every table cascades from it. See delete_my_account() in schema.sql.
+$("del-acct").onclick = () => { $("del-confirm").value = ""; $("del-err").textContent = ""; $("del-go").disabled = true; $("o-del").classList.add("is-on"); $("del-confirm").focus(); };
+$("del-cancel").onclick = () => $("o-del").classList.remove("is-on");
+$("del-confirm").oninput = () => { $("del-go").disabled = $("del-confirm").value.trim().toUpperCase() !== "DELETE"; };
+async function removeMyFiles(bucket) {
+  const listed = await sb.storage.from(bucket).list(S.uid, { limit: 100 });
+  if (listed.error) throw listed.error;
+  const names = (listed.data || []).filter((f) => f.name).map((f) => `${S.uid}/${f.name}`);
+  if (!names.length) return;
+  let lastErr = null;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const { error } = await sb.storage.from(bucket).remove(names);
+    if (!error) return;
+    lastErr = error;
+  }
+  throw lastErr || new Error("Couldn't delete stored photos");
+}
+$("del-go").onclick = async () => {
+  if (!S.uid) return;
+  busy($("del-go"), true, "Deleting…"); $("del-err").textContent = "";
+  try {
+    try {
+      await removeMyFiles("avatars");
+      await removeMyFiles("selfies");
+    } catch (_) {
+      $("del-err").textContent = "Couldn't delete your photos. Check your connection and try again. Your account was not deleted.";
+      return;
+    }
+    const sub = await currentSub();
+    const { error } = await sb.rpc("delete_my_account");
+    if (error) throw error;
+    if (sub) sub.unsubscribe().catch(() => {});   // the saved alert address went with the account
+    await sb.auth.signOut().catch(() => {});
+    $("o-del").classList.remove("is-on");
+    resetState(); show("welcome"); toast("Your account has been deleted");
+  } catch (e) {
+    $("del-err").textContent = "Couldn't delete your account. Check your connection and try again.";
+  } finally { busy($("del-go"), false); }
+};
+
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "Escape") return;
+  document.querySelectorAll(".x-overlay.is-on").forEach((o) => {
+    if (o.id === "o-safety") return; // must tap "Got it" so the acknowledgement is recorded
+    o.classList.remove("is-on");
+  });
+});
+
+/* ---------- resume an existing session ---------- */
+// Belt and braces for older supabase-js builds that don't emit INITIAL_SESSION.
+sb.auth.getSession().then(({ data }) => { if (data.session) afterSignIn(data.session.user); });
