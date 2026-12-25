@@ -2,4 +2,11 @@
 
 Mukwano Arcade live site. Static frontend files in the repo root are served by Cloudflare Pages (`https://mukwano-arcade.pages.dev/`). GitHub workflows in `.github/` handle the daily Supabase keepalive ping and encrypted weekly database backups.
 
+Pushes to `main` that change the public site automatically deploy to the Cloudflare Pages project `mukwano-arcade` via `.github/workflows/deploy-pages.yml`. That workflow stages only the public site files (HTML, JS, CSS, JSON, SVG, images, and `_headers`) into `_site` and publishes them with Wrangler. Changes limited to `supabase/`, `README.md`, `.github/workflows/backup.yml`, or `.github/workflows/keepalive.yml` do not trigger a deploy. You can also run the workflow manually with `workflow_dispatch`.
+
+Add these GitHub Actions repository secrets before the first deploy:
+
+- `CLOUDFLARE_API_TOKEN` — a Cloudflare API token with **Account → Cloudflare Pages:Edit** permission
+- `CLOUDFLARE_ACCOUNT_ID` — the Cloudflare account ID that owns the `mukwano-arcade` Pages project
+
 The `supabase/functions/notify/` directory holds the source of the live `notify` Supabase Edge Function. It is deployed with `verify_jwt: false` and reads credentials from Supabase Edge Function secrets.
