@@ -29,6 +29,11 @@
         --x-gold: light-dark(#a87500, #e7b53c);
         --x-gold-soft: light-dark(#f7ecd0, #3a2f14);
         --x-on-red: #fff8ec;
+        --x-desk: light-dark(#efe4d8, #14100e);
+        --x-card: light-dark(#fffdfb, #221c1a);
+        --x-card-line: light-dark(#e4d3c4, #3d322e);
+        --x-card-shadow: 0 1px 2px light-dark(rgb(92 15 27 / 0.05), rgb(0 0 0 / 0.35)), 0 14px 32px light-dark(rgb(92 15 27 / 0.08), rgb(0 0 0 / 0.28));
+        --x-warm-wash: light-dark(#f7efe6, #2a221e);
       }
       .x-app {
         max-width: 430px;
@@ -90,6 +95,7 @@
       .x-photo-pick .x-dot-ava { flex: none; }
       .x-ava img, .x-dot-ava img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
       .x-dot-ava { position: relative; overflow: hidden; }
+      .x-discover-bar { display: flex; flex-direction: column; gap: 12px; }
       .x-filter { display: flex; align-items: center; gap: 8px; font: var(--type-small); color: var(--text-secondary); }
       .x-filter select { min-height: 36px; border-radius: var(--r-s); border: 1px solid var(--stroke-primary); background: var(--fill-tertiary); color: var(--text-primary); padding: 4px 8px; }
       .x-filter { flex-wrap: wrap; }
@@ -137,6 +143,32 @@
       .x-subhead { font: var(--type-small); text-transform: uppercase; letter-spacing: .06em; color: var(--text-secondary); margin: 24px 0 4px; }
       .x-liked { color: var(--accent, #e0457b); font-weight: 600; }
       .x-empty { text-align: center; color: var(--text-secondary); padding: 32px 8px; }
+      .x-empty-card {
+        max-width: 440px; margin: 8px auto 0; padding: 28px 22px 22px; text-align: center;
+        display: flex; flex-direction: column; align-items: center; gap: 10px;
+        border-radius: var(--r-l); background: var(--x-warm-wash); border: 1px solid var(--x-card-line);
+      }
+      .x-empty-card h3 { margin: 0; font: var(--type-heading); color: var(--text-primary); }
+      .x-empty-card p { margin: 0; color: var(--text-secondary); font: var(--type-small); }
+      .x-empty-card .x-btn { width: auto; min-width: 148px; }
+      .x-empty-card__mark {
+        width: 48px; height: 48px; border-radius: 50%; display: flex; align-items: center; justify-content: center;
+        background: var(--x-red); color: var(--x-on-red); font-size: 22px; box-shadow: 0 0 0 4px var(--x-gold-soft);
+      }
+      .x-empty-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; width: 100%; margin-top: 4px; }
+      .x-empty-actions .x-btn { min-height: 40px; padding: 8px 14px; font: var(--type-small); min-width: 0; }
+      .x-rail { display: none; }
+      .x-rail-card {
+        display: flex; flex-direction: column; gap: 10px; padding: 16px;
+        border-radius: var(--r-l); background: var(--x-card); border: 1px solid var(--x-card-line); box-shadow: var(--x-card-shadow);
+      }
+      .x-rail-card h3 { margin: 0; font: var(--type-heading); }
+      .x-rail-kicker { margin: 0; font: var(--type-tag); letter-spacing: .08em; text-transform: uppercase; color: var(--x-red); }
+      .x-rail-prof { display: flex; align-items: center; gap: 12px; }
+      .x-rail-prof b { display: block; font: var(--type-body-strong); }
+      .x-meter { height: 10px; border-radius: var(--r-pill); background: var(--x-warm-wash); overflow: hidden; }
+      .x-meter > span { display: block; height: 100%; width: 0; border-radius: inherit; background: linear-gradient(90deg, var(--x-red), var(--x-gold)); }
+      .x-rail .x-btn { min-height: 40px; }
       .x-chat { flex: 1; display: flex; flex-direction: column; gap: 8px; overflow-y: auto; padding: 8px 0; }
       .x-msg { max-width: 78%; padding: 10px 14px; border-radius: var(--r-m); font: var(--type-body); }
       .x-msg--me { align-self: flex-end; background: var(--x-red); color: var(--x-on-red); border-bottom-right-radius: 4px; }
@@ -186,22 +218,41 @@
       .x-view h3 { margin: 0; }
       /* Desktop layout (laptops and bigger screens) */
       @media (min-width: 900px) {
+        body:has(.x-tabs:not([hidden])), body:has(#v-setup.is-on) { background: var(--x-desk); }
+        .page:has(.x-tabs:not([hidden])), .page:has(#v-setup.is-on) { max-width: 1240px; }
         .page { max-width: 1200px; }
-        .x-app { max-width: 1160px; border-inline: 0; display: grid; grid-template-columns: 220px minmax(0, 1fr); align-items: start; background: transparent; }
-        .x-app > .x-view { grid-column: 2; grid-row: 1; width: 100%; max-width: 760px; justify-self: center; box-sizing: border-box; padding: 28px 32px 40px; background: var(--fill-primary-on); border-radius: var(--r-xl); min-height: calc(100dvh - 60px); }
+        .x-app { max-width: 1160px; border-inline: 0; display: grid; grid-template-columns: 228px minmax(0, 1fr); gap: 18px; align-items: start; background: transparent; }
+        .x-app:has(.x-tabs:not([hidden])) { max-width: 1200px; }
+        .x-app > .x-view { grid-column: 2; grid-row: 1; width: 100%; max-width: none; justify-self: stretch; box-sizing: border-box; padding: 24px 28px 36px; background: var(--x-card); border: 1px solid var(--x-card-line); border-radius: var(--r-xl); box-shadow: var(--x-card-shadow); min-height: calc(100dvh - 60px); }
         .x-app:has(.x-tabs[hidden]) > .x-view { grid-column: 1 / -1; }
-        .x-tabs { position: sticky; top: 12px; left: auto; bottom: auto; transform: none; grid-column: 1; grid-row: 1; max-width: none; width: 100%; display: flex; flex-direction: column; gap: 4px; padding: 20px 12px; border: 1px solid var(--stroke-secondary); border-radius: var(--r-xl); background: var(--fill-primary-on); backdrop-filter: none; }
-        .x-tabs::before { content: "Mukwano Arcade"; font: var(--type-label); color: var(--x-red); padding: 4px 12px 14px; letter-spacing: .02em; }
+        .x-app:has(#v-setup.is-on) > #v-setup { max-width: 680px; justify-self: center; }
+        .x-tabs { position: sticky; top: 12px; left: auto; bottom: auto; transform: none; grid-column: 1; grid-row: 1; max-width: none; width: 100%; display: flex; flex-direction: column; gap: 4px; padding: 18px 12px 16px; border: 1px solid var(--x-card-line); border-radius: var(--r-xl); background: var(--x-card); box-shadow: var(--x-card-shadow); backdrop-filter: none; }
+        .x-tabs::before { content: "Mukwano Arcade"; font: var(--type-label); color: var(--x-red); padding: 4px 12px 8px; letter-spacing: .02em; }
+        .x-tabs::after { content: ""; display: block; height: 3px; margin: 0 12px 12px; border-radius: var(--r-pill); background: linear-gradient(90deg, var(--x-red), var(--x-gold)); }
         .x-tabs button { flex-direction: row; justify-content: flex-start; gap: 12px; min-height: 48px; padding: 0 12px; font: var(--type-label); }
-        .x-tabs button[aria-current="page"] { background: var(--fill-tertiary); }
+        .x-tabs button[aria-current="page"] { background: var(--x-gold-soft); color: var(--x-red); }
         .x-tabs button span { width: 22px; text-align: center; }
-        .x-compose { bottom: 0; }
+        .x-compose, .x-gate { bottom: 0; background: var(--x-card); }
         #deck { max-width: 460px; width: 100%; margin: 0 auto; }
+        #v-discover:has(.x-empty-card) #deck { flex: 1; display: flex; flex-direction: column; justify-content: center; max-width: none; }
         #deck .x-ava { height: 420px; }
         #v-setup { max-width: 680px; }
         .x-top .x-logo { display: none; }
+        .x-discover-bar { gap: 14px; padding-bottom: 4px; }
+        .x-filter {
+          padding: 10px 12px; border-radius: var(--r-m); background: var(--x-warm-wash);
+          border: 1px solid var(--x-card-line); gap: 10px;
+        }
+        .x-filter select { background: var(--x-card); }
+        .x-empty-card { background: var(--x-card); box-shadow: var(--x-card-shadow); padding: 32px 28px 24px; }
         .x-sheet { max-width: 440px; }
         .x-sheet.x-sheet--profile { max-width: 520px; }
+      }
+      @media (min-width: 1100px) {
+        .page:has(.x-tabs:not([hidden])) { max-width: 1360px; }
+        .x-app:has(.x-tabs:not([hidden])) { max-width: 1320px; grid-template-columns: 228px minmax(0, 1fr) 268px; }
+        .x-rail:not([hidden]) { display: flex; flex-direction: column; gap: 12px; grid-column: 3; grid-row: 1; position: sticky; top: 12px; }
+        .x-app:has(#rail:not([hidden])) .x-counter { display: none; }
       }
       /* pre-launch: alerts, unread, offline, retry, verify gate, safety */
       .x-offline { position: sticky; top: 0; z-index: 30; background: #3a2f14; color: #f7ecd0; text-align: center; font: var(--type-small); padding: 8px 12px; }
@@ -272,7 +323,7 @@
       .l-foot { padding: 24px var(--l-pad) 32px; display: flex; flex-direction: column; gap: 6px; }
       @media (min-width: 600px) { .l-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
       @media (min-width: 900px) {
-        #v-welcome.is-on { max-width: 1160px; padding: 0 0 20px; background: transparent; min-height: 0; }
+        #v-welcome.is-on { max-width: 1160px; padding: 0 0 20px; background: transparent; min-height: 0; border: 0; box-shadow: none; }
         .x-land { --l-pad: 0px; }
         .l-hero { border-radius: 28px; margin-top: 4px; min-height: min(86vh, 720px); flex-direction: row; align-items: center; justify-content: space-between; gap: 32px; padding: 0 56px; box-sizing: border-box; }
         .l-hero::after { background: linear-gradient(90deg, rgb(46 5 12 / .95) 0%, rgb(60 8 16 / .75) 42%, rgb(60 8 16 / .15) 80%); }
@@ -416,8 +467,10 @@
 
         <!-- 4 Discover -->
         <section class="x-view" id="v-discover" aria-label="Discover">
-          <div class="x-top"><h2>Discover</h2><span class="x-logo">Mukwano Arcade</span></div>
-          <div class="x-filter"><span>Ages</span><select id="f-min" aria-label="Minimum age"></select><span>to</span><select id="f-max" aria-label="Maximum age"></select><label class="x-vonly"><input type="checkbox" id="f-ver" /> ✓ Verified only</label></div>
+          <div class="x-discover-bar">
+            <div class="x-top"><h2>Discover</h2><span class="x-logo">Mukwano Arcade</span></div>
+            <div class="x-filter"><span>Ages</span><select id="f-min" aria-label="Minimum age"></select><span>to</span><select id="f-max" aria-label="Maximum age"></select><label class="x-vonly"><input type="checkbox" id="f-ver" /> ✓ Verified only</label></div>
+          </div>
           <div class="x-ask" id="alerts-ask" hidden>
             <b>Get a ping when someone likes you back</b>
             <span class="x-meta">Turn on alerts for new matches and messages. We never show what the message says.</span>
@@ -491,6 +544,36 @@
           <button data-tab="matches"><span aria-hidden="true">✉</span>Matches<b class="x-count" data-badge="matches" hidden></b></button>
           <button data-tab="profile"><span aria-hidden="true">☺</span>Profile</button>
         </nav>
+
+        <aside class="x-rail" id="rail" hidden>
+          <section class="x-rail-card" aria-labelledby="rail-likes-h">
+            <p class="x-rail-kicker">Today</p>
+            <h3 id="rail-likes-h">Daily likes</h3>
+            <p class="x-meta" id="rail-likes-label">20 of 20 free likes left today</p>
+            <div class="x-meter" role="progressbar" aria-labelledby="rail-likes-h" aria-valuemin="0" aria-valuemax="20" aria-valuenow="20">
+              <span id="rail-likes-bar"></span>
+            </div>
+          </section>
+          <section class="x-rail-card" aria-labelledby="rail-prof-h">
+            <p class="x-rail-kicker">You</p>
+            <h3 id="rail-prof-h">Profile</h3>
+            <div class="x-rail-prof">
+              <span class="x-dot-ava" id="rail-ava" aria-hidden="true"></span>
+              <div>
+                <b id="rail-name">Your profile</b>
+                <p class="x-meta" id="rail-meta">Checking verification…</p>
+              </div>
+            </div>
+            <button class="x-btn" type="button" data-view="profile" id="rail-verify">Open profile</button>
+          </section>
+          <section class="x-rail-card" aria-labelledby="rail-inv-h">
+            <p class="x-rail-kicker">Share</p>
+            <h3 id="rail-inv-h">Invite friends</h3>
+            <p class="x-meta">Send Mukwano Arcade to someone looking for their person in Uganda.</p>
+            <button class="x-btn x-btn--main" type="button" id="rail-copy">Copy invite link</button>
+            <p class="x-meta" id="rail-copy-status" role="status"></p>
+          </section>
+        </aside>
       </main>
 
       <!-- 5 Match overlay -->
