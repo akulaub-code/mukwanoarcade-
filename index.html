@@ -118,8 +118,12 @@
         background: transparent; color: var(--text-primary); font: var(--type-label); cursor: pointer; padding: 0 14px;
       }
       .x-seg button[aria-pressed="true"], .x-tag[aria-pressed="true"] { background: var(--x-red); border-color: var(--x-red); color: var(--x-on-red); }
+      .x-tag { white-space: nowrap; max-width: 100%; }
       .x-tags { display: flex; flex-wrap: wrap; gap: 8px; }
       .x-mini { display: inline-flex; align-items: center; border-radius: var(--r-pill); background: var(--fill-tertiary); padding: 4px 10px; font: var(--type-tag); }
+      .x-mini.is-shared { background: var(--x-gold-soft); color: var(--x-red); box-shadow: inset 0 0 0 1px var(--x-gold); font-weight: 600; }
+      .x-shared { align-self: flex-start; margin: 0; padding: 4px 10px; border-radius: var(--r-pill); background: var(--x-gold-soft); color: var(--x-red); font: var(--type-small); font-weight: 600; }
+      @media (max-width: 380px) { .x-tags { gap: 6px; } .x-tag { padding: 0 12px; } }
       .x-card { border-radius: var(--r-l); overflow: hidden; background: var(--fill-tertiary); border: 1px solid var(--stroke-secondary); }
       .x-ava { height: 300px; display: flex; align-items: center; justify-content: center; font: var(--weight-medium) 88px/1 var(--sans); color: var(--x-on-red); position: relative; }
       .x-ava .x-badge { position: absolute; top: 14px; left: 14px; }
@@ -457,7 +461,7 @@
             <small class="x-meta" data-town-none hidden>No town with that name. Pick the nearest one, or "Other".</small>
           </div>
           <label class="x-field"><span>Bio <small class="x-meta" id="bio-count">0/150</small></span><textarea id="s-bio" maxlength="150" placeholder="A line or two about you"></textarea></label>
-          <div class="x-field"><span>Interests <small class="x-meta" id="int-count">pick up to 5</small></span><div class="x-tags" id="s-ints"></div></div>
+          <div class="x-field"><span>Interests <small class="x-meta" id="int-count">0/5 picked · choose 3–5</small></span><div class="x-tags" id="s-ints"></div></div>
           <div class="x-field"><span>Profile photo <small class="x-meta">optional · JPG, PNG, WebP or iPhone photo, up to 15 MB</small></span>
             <div class="x-photo-pick"><span class="x-dot-ava" id="s-photo-prev" aria-hidden="true">☺</span><input type="file" id="s-photo" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.jpg,.jpeg,.png,.webp,.heic,.heif" /></div>
           </div>

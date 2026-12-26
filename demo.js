@@ -1,6 +1,13 @@
       (function () {
         const $ = (id) => document.getElementById(id);
-        const INTERESTS = ["Music", "Church", "Football", "Cooking", "Travel", "Business", "Movies", "Fitness"];
+        const INTERESTS = [
+          "Music", "Church", "Football", "Cooking", "Travel", "Business", "Movies", "Fitness",
+          "Road Trips", "Cafes & Food", "Reading", "Tech", "Photography", "Fashion", "Comedy",
+          "Nature & Hiking", "Dancing", "Gaming", "Art & Culture", "Volunteering"
+        ];
+        const INT_MIN = 3, INT_MAX = 5;
+        const intCountLabel = (n) => n + "/5 picked · choose 3–5";
+        const INT_NEED = "Pick at least 3 interests so people can see what you have in common.";
         const GRADS = [
           "linear-gradient(135deg,#8e1b2b,#d4a017)", "linear-gradient(135deg,#5c0f1b,#c0392b)",
           "linear-gradient(135deg,#b8860b,#8e1b2b)", "linear-gradient(135deg,#6d1a36,#e07a3f)",
@@ -9,11 +16,11 @@
         const PROFILES = [
           { id: 1, name: "Nakato", age: 24, town: "Kampala", g: "Woman", km: 3, bio: "Rolex at midnight, gospel on Sunday. Looking for someone who laughs loud.", ints: ["Music", "Church", "Cooking"], ver: true, likes: true },
           { id: 2, name: "Achieng", age: 27, town: "Gulu", g: "Woman", km: 4, bio: "Teacher by day, malakwang chef by night. Tell me your favourite song.", ints: ["Cooking", "Music", "Travel"], ver: false, likes: false },
-          { id: 3, name: "Nambi", age: 23, town: "Mukono", g: "Woman", km: 12, bio: "Final-year student at UCU. Weekend hikes and Nollywood marathons.", ints: ["Movies", "Fitness", "Church"], ver: true, likes: true },
-          { id: 4, name: "Atim", age: 25, town: "Kampala", g: "Woman", km: 6, bio: "Running a small fashion business in Kikuubo. Ambitious and kind.", ints: ["Business", "Travel", "Music"], ver: false, likes: false },
+          { id: 3, name: "Nambi", age: 23, town: "Mukono", g: "Woman", km: 12, bio: "Final-year student at UCU. Weekend hikes and Nollywood marathons.", ints: ["Movies", "Nature & Hiking", "Church"], ver: true, likes: true },
+          { id: 4, name: "Atim", age: 25, town: "Kampala", g: "Woman", km: 6, bio: "Running a small fashion business in Kikuubo. Ambitious and kind.", ints: ["Business", "Fashion", "Music"], ver: false, likes: false },
           { id: 5, name: "Apio", age: 29, town: "Mbale", g: "Woman", km: 9, bio: "Nurse who loves Sipi Falls weekends. Honesty above everything.", ints: ["Travel", "Fitness", "Cooking"], ver: true, likes: true },
           { id: 6, name: "Mugisha", age: 29, town: "Mbarara", g: "Man", km: 8, bio: "Dairy farmer and Cranes fan. I make the best matooke in Ankole.", ints: ["Football", "Cooking", "Business"], ver: true, likes: true },
-          { id: 7, name: "Okello", age: 31, town: "Gulu", g: "Man", km: 5, bio: "Software dev, church choir tenor. Let's get coffee and talk dreams.", ints: ["Music", "Church", "Business"], ver: false, likes: false },
+          { id: 7, name: "Okello", age: 31, town: "Gulu", g: "Man", km: 5, bio: "Software dev, church choir tenor. Let's get coffee and talk dreams.", ints: ["Music", "Tech", "Cafes & Food"], ver: false, likes: false },
           { id: 8, name: "Wasswa", age: 28, town: "Entebbe", g: "Man", km: 2, bio: "Pilot in training. Lake Victoria sunsets are my happy place.", ints: ["Travel", "Fitness", "Movies"], ver: true, likes: true },
           { id: 9, name: "Ssebunya", age: 30, town: "Wakiso", g: "Man", km: 7, bio: "Gym in the morning, Arsenal in the evening. Looking for something real.", ints: ["Fitness", "Football", "Movies"], ver: false, likes: true },
           { id: 10, name: "Tumusiime", age: 33, town: "Kampala", g: "Man", km: 4, bio: "Banker who cooks on weekends. Family matters to me.", ints: ["Business", "Cooking", "Church"], ver: true, likes: false }
@@ -35,7 +42,38 @@
           return a;
         }
         const ymd = (dt) => dt.getFullYear() + "-" + String(dt.getMonth() + 1).padStart(2, "0") + "-" + String(dt.getDate()).padStart(2, "0");
-        const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+        const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+        function pickerOptions(selected) {
+          const extra = (selected || []).filter((i) => i && !INTERESTS.includes(i));
+          return INTERESTS.concat(extra);
+        }
+        function interestButtons(selected) {
+          const set = new Set(selected || []);
+          return pickerOptions(selected).map((i) => `<button class="x-tag" type="button" aria-pressed="${set.has(i)}" data-int="${esc(i)}">${esc(i)}</button>`).join("");
+        }
+        function toggleInterest(list, name) {
+          const i = list.indexOf(name);
+          if (i >= 0) { list.splice(i, 1); return true; }
+          if (list.length >= INT_MAX) { toast("You can pick up to 5 interests"); return false; }
+          list.push(name);
+          return true;
+        }
+        function sharedList(theirs, mine) {
+          const set = new Set(mine || []);
+          return (theirs || []).filter((i) => set.has(i));
+        }
+        function sortByShared(list, mine) {
+          return (list || []).map((p, i) => ({ p, i, n: sharedList(p.ints, mine).length }))
+            .sort((a, b) => b.n - a.n || a.i - b.i)
+            .map((x) => x.p);
+        }
+        function interestTagsHtml(list, mine) {
+          const set = new Set(mine || []);
+          return (list || []).map((i) => `<span class="x-mini${set.has(i) ? " is-shared" : ""}">${esc(i)}</span>`).join("");
+        }
+        function sharedNoteHtml(n) {
+          return n ? `<p class="x-shared">${n} shared interest${n === 1 ? "" : "s"}</p>` : "";
+        }
         function toast(t) { const el = $("toast"); el.textContent = t; el.classList.add("is-on"); clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.remove("is-on"), 2200); }
 
         const TABS = ["discover", "matches", "gold", "profile"];
@@ -73,15 +111,15 @@
         };
 
         /* Setup */
-        $("s-ints").innerHTML = INTERESTS.map((i) => `<button class="x-tag" aria-pressed="false" data-int="${i}">${i}</button>`).join("");
+        $("s-ints").innerHTML = interestButtons(S.draft.ints);
+        $("int-count").textContent = intCountLabel(S.draft.ints.length);
         $("s-ints").addEventListener("click", (e) => {
           const b = e.target.closest("[data-int]"); if (!b) return;
           const d = S.draft.ints, i = b.dataset.int;
-          if (d.includes(i)) d.splice(d.indexOf(i), 1);
-          else if (d.length >= 5) { toast("You can pick up to 5 interests"); return; }
-          else d.push(i);
+          if (!toggleInterest(d, i)) return;
           b.setAttribute("aria-pressed", d.includes(i));
-          $("int-count").textContent = d.length + "/5 picked";
+          $("int-count").textContent = intCountLabel(d.length);
+          if (d.length >= INT_MIN && $("setup-err").textContent === INT_NEED) $("setup-err").textContent = "";
         });
         document.querySelectorAll("[data-seg]").forEach((seg) => seg.addEventListener("click", (e) => {
           const b = e.target.closest("button"); if (!b) return;
@@ -118,6 +156,7 @@
           else if (!d.gender) err = "Choose Man or Woman.";
           else if (!d.seek) err = "Choose who you're interested in.";
           else if (!town) err = "Choose your town.";
+          else if (d.ints.length < INT_MIN) err = INT_NEED;
           $("setup-err").textContent = err;
           if (err) return;
           S.user = { name, birthdate: dob, town, gender: d.gender, seek: d.seek, bio: $("s-bio").value.trim(), ints: d.ints.slice() };
@@ -163,9 +202,9 @@
         if ($("rail-copy")) $("rail-copy").onclick = () => copyInvite($("rail-copy"), $("rail-copy-status"));
         function queue() {
           const want = S.user.seek === "Men" ? "Man" : "Woman";
-          return PROFILES.filter((p) => p.g === want && !S.seen.has(p.id) && !S.blocked.has(p.id)
+          return sortByShared(PROFILES.filter((p) => p.g === want && !S.seen.has(p.id) && !S.blocked.has(p.id)
             && p.age >= S.filter.min && (S.filter.max === 99 || p.age <= S.filter.max)
-            && (!S.filter.ver || p.ver));
+            && (!S.filter.ver || p.ver)), (S.user && S.user.ints) || []);
         }
         function renderDeck() {
           const deck = $("deck");
@@ -192,7 +231,8 @@
                 <h3>${p.name}, ${p.age}</h3>
                 <p class="x-meta">${p.town} · ${p.km} km away${p.ver ? " · Verified" : ""}</p>
                 <p>${p.bio}</p>
-                <div class="x-tags">${p.ints.map((i) => `<span class="x-mini">${i}</span>`).join("")}</div>
+                ${sharedNoteHtml(sharedList(p.ints, S.user && S.user.ints).length)}
+                <div class="x-tags">${interestTagsHtml(p.ints, S.user && S.user.ints)}</div>
               </div>
             </article>
             <div class="x-actions"><button class="x-btn" id="pass">✕ Pass</button><button class="x-btn x-btn--main" id="like">♥ Like</button></div>
@@ -314,7 +354,30 @@
             <p class="x-meta">${u.gender} · interested in ${u.seek} · ${u.town}</p>
             <p class="x-meta">Signed in with Google as ${S.email} (demo)</p>
             ${u.bio ? `<p>${esc(u.bio)}</p>` : ""}
-            <div class="x-tags">${u.ints.map((i) => `<span class="x-mini">${i}</span>`).join("")}</div></div></article>`;
+            <div class="x-field"><span>Interests <small class="x-meta" id="me-int-count">${intCountLabel((u.ints || []).length)}</small></span>
+              <div class="x-tags" id="me-ints">${interestButtons(u.ints || [])}</div>
+              ${(u.ints || []).length < INT_MIN ? `<p class="x-hint">Your profile stays as it is until you save. Pick 3 to 5 interests so people can find common ground with you.</p>` : ""}
+              <p class="x-err" id="me-int-err" role="alert"></p>
+              <button class="x-btn" id="me-int-save" type="button" disabled>Save interests</button></div></div></article>`;
+          const meInts = (u.ints || []).slice();
+          const savedInts = (u.ints || []).slice().sort().join("\0");
+          const syncMeInts = () => {
+            $("me-int-count").textContent = intCountLabel(meInts.length);
+            $("me-int-save").disabled = meInts.slice().sort().join("\0") === savedInts;
+          };
+          $("me-ints").onclick = (e) => {
+            const b = e.target.closest("[data-int]"); if (!b) return;
+            if (!toggleInterest(meInts, b.dataset.int)) return;
+            b.setAttribute("aria-pressed", meInts.includes(b.dataset.int));
+            $("me-int-err").textContent = "";
+            syncMeInts();
+          };
+          $("me-int-save").onclick = () => {
+            if (meInts.length < INT_MIN) { $("me-int-err").textContent = INT_NEED; return; }
+            S.user.ints = meInts.slice();
+            renderMe();
+            toast("Interests saved");
+          };
         }
         $("del-acct").onclick = () => { $("del-confirm").value = ""; $("del-go").disabled = true; $("o-del").classList.add("is-on"); };
         $("del-cancel").onclick = () => $("o-del").classList.remove("is-on");

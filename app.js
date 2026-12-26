@@ -8,7 +8,45 @@ const sb = createClient(CFG.SUPABASE_URL, CFG.SUPABASE_ANON_KEY, {
 const HOME = location.origin + location.pathname;
 
 const $ = (id) => document.getElementById(id);
-const INTERESTS = ["Music", "Church", "Football", "Cooking", "Travel", "Business", "Movies", "Fitness"];
+const INTERESTS = [
+  "Music", "Church", "Football", "Cooking", "Travel", "Business", "Movies", "Fitness",
+  "Road Trips", "Cafes & Food", "Reading", "Tech", "Photography", "Fashion", "Comedy",
+  "Nature & Hiking", "Dancing", "Gaming", "Art & Culture", "Volunteering"
+];
+const INT_MIN = 3, INT_MAX = 5;
+const intCountLabel = (n) => n + "/5 picked · choose 3–5";
+const INT_NEED = "Pick at least 3 interests so people can see what you have in common.";
+function pickerOptions(selected) {
+  const extra = (selected || []).filter((i) => i && !INTERESTS.includes(i));
+  return INTERESTS.concat(extra);
+}
+function interestButtons(selected) {
+  const set = new Set(selected || []);
+  return pickerOptions(selected).map((i) => `<button class="x-tag" type="button" aria-pressed="${set.has(i)}" data-int="${esc(i)}">${esc(i)}</button>`).join("");
+}
+function toggleInterest(list, name) {
+  const i = list.indexOf(name);
+  if (i >= 0) { list.splice(i, 1); return true; }
+  if (list.length >= INT_MAX) { toast("You can pick up to 5 interests"); return false; }
+  list.push(name);
+  return true;
+}
+function sharedList(theirs, mine) {
+  const set = new Set(mine || []);
+  return (theirs || []).filter((i) => set.has(i));
+}
+function sortByShared(list, mine) {
+  return (list || []).map((p, i) => ({ p, i, n: sharedList(p.interests || p.ints, mine).length }))
+    .sort((a, b) => b.n - a.n || a.i - b.i)
+    .map((x) => x.p);
+}
+function interestTagsHtml(list, mine) {
+  const set = new Set(mine || []);
+  return (list || []).map((i) => `<span class="x-mini${set.has(i) ? " is-shared" : ""}">${esc(i)}</span>`).join("");
+}
+function sharedNoteHtml(n) {
+  return n ? `<p class="x-shared">${n} shared interest${n === 1 ? "" : "s"}</p>` : "";
+}
 const GRADS = [
   "linear-gradient(135deg,#8e1b2b,#d4a017)", "linear-gradient(135deg,#5c0f1b,#c0392b)",
   "linear-gradient(135deg,#b8860b,#8e1b2b)", "linear-gradient(135deg,#6d1a36,#e07a3f)",
@@ -173,15 +211,15 @@ const INTENT_BTN = { "Long-term": "Long-term", "Short-term": "Short-term", "Casu
 const intentLine = (p) => (p && INTENTS[p.intent] ? `<p class="x-intent">${INTENTS[p.intent]}</p>` : "");
 
 /* ---------- profile setup ---------- */
-$("s-ints").innerHTML = INTERESTS.map((i) => `<button class="x-tag" aria-pressed="false" data-int="${i}">${i}</button>`).join("");
+$("s-ints").innerHTML = interestButtons(S.draft.ints);
+$("int-count").textContent = intCountLabel(S.draft.ints.length);
 $("s-ints").addEventListener("click", (e) => {
   const b = e.target.closest("[data-int]"); if (!b) return;
   const d = S.draft.ints, i = b.dataset.int;
-  if (d.includes(i)) d.splice(d.indexOf(i), 1);
-  else if (d.length >= 5) { toast("You can pick up to 5 interests"); return; }
-  else d.push(i);
+  if (!toggleInterest(d, i)) return;
   b.setAttribute("aria-pressed", d.includes(i));
-  $("int-count").textContent = d.length + "/5 picked";
+  $("int-count").textContent = intCountLabel(d.length);
+  if (d.length >= INT_MIN && $("setup-err").textContent === INT_NEED) $("setup-err").textContent = "";
 });
 document.querySelectorAll("[data-seg]").forEach((seg) => seg.addEventListener("click", (e) => {
   const b = e.target.closest("button"); if (!b) return;
@@ -239,6 +277,7 @@ $("save-setup").onclick = async () => {
   else if (!d.seek) err = "Choose who you're interested in.";
   else if (!d.intent) err = "Choose what you're looking for.";
   else if (!town) err = "Choose your town.";
+  else if (d.ints.length < INT_MIN) err = INT_NEED;
   $("setup-err").textContent = err;
   if (err) return;
   const row = { id: S.uid, name, birthdate: dob, town, gender: d.gender, seek: d.seek, intent: d.intent, bio: $("s-bio").value.trim(), interests: d.ints.slice() };
@@ -347,7 +386,7 @@ async function loadDeck() {
   $("deck").innerHTML = `<p class="x-empty">Finding people near you…</p>`;
   const { data, error } = await withTimeout(sb.rpc("discover", { max_rows: 20, min_age: S.filter.min, max_age: S.filter.max === 99 ? 120 : S.filter.max, only_verified: !!S.filter.ver }));
   if (error) { $("deck").innerHTML = retryHtml(netMsg(error) + " Couldn't load profiles.", "deck-retry"); $("deck-retry").onclick = loadDeck; return; }
-  S.deck = data || [];
+  S.deck = sortByShared(data || [], (S.me && S.me.interests) || []);
   const used = S.gold ? 0 : await withTimeout(likesUsedToday(), 8000);
   S.used = typeof used === "number" ? used : 0;
   renderDeck();
@@ -376,7 +415,8 @@ function renderDeck() {
         <p class="x-meta">${esc(p.town)}${p.verified ? " · Verified" : ""}</p>
         ${intentLine(p)}
         ${p.bio ? `<p>${esc(p.bio)}</p>` : ""}
-        <div class="x-tags">${(p.interests || []).map((i) => `<span class="x-mini">${esc(i)}</span>`).join("")}</div>
+        ${sharedNoteHtml(sharedList(p.interests, S.me && S.me.interests).length)}
+        <div class="x-tags">${interestTagsHtml(p.interests, S.me && S.me.interests)}</div>
       </div>
     </article>
     <div class="x-actions"><button class="x-btn" id="pass">✕ Pass</button><button class="x-btn x-btn--main" id="like">♥ Like</button></div>
@@ -587,7 +627,8 @@ async function openProfile(pid, from) {
       <p class="x-meta">${esc(p.town || "")}${p.verified ? " · Verified" : ""}</p>
       ${intentLine(p)}
       ${p.bio ? `<p>${esc(p.bio)}</p>` : ""}
-      <div class="x-tags">${(p.interests || []).map((i) => `<span class="x-mini">${esc(i)}</span>`).join("")}</div>
+      ${sharedNoteHtml(sharedList(p.interests, S.me && S.me.interests).length)}
+      <div class="x-tags">${interestTagsHtml(p.interests, S.me && S.me.interests)}</div>
       ${from && from !== "inchat" ? `<button class="x-btn x-btn--main" id="prof-chat">Message ${esc(p.name)}</button>` : ""}
       ${!from ? `<p class="x-meta">You liked ${esc(p.name)}. If they like you back, you'll match and can chat.</p>` : ""}
       <button class="x-btn${from && from !== "inchat" ? "" : " x-btn--main"}" id="prof-close">${from === "inchat" ? "Back to chat" : "Close"}</button>
@@ -736,7 +777,11 @@ function renderMe() {
     <p class="x-meta">${esc(u.gender)} · interested in ${esc(u.seek)} · ${esc(u.town)}${u.verified ? " · ✓ Verified" : ""}</p>
     <p class="x-meta">Signed in with Google${S.email ? " as " + esc(S.email) : ""}</p>
     ${u.bio ? `<p>${esc(u.bio)}</p>` : ""}
-    <div class="x-tags">${(u.interests || []).map((i) => `<span class="x-mini">${esc(i)}</span>`).join("")}</div>
+    <div class="x-field"><span>Interests <small class="x-meta" id="me-int-count">${intCountLabel((u.interests || []).length)}</small></span>
+      <div class="x-tags" id="me-ints">${interestButtons(u.interests || [])}</div>
+      ${(u.interests || []).length < INT_MIN ? `<p class="x-hint">Your profile stays as it is until you save. Pick 3 to 5 interests so people can find common ground with you.</p>` : ""}
+      <p class="x-err" id="me-int-err" role="alert"></p>
+      <button class="x-btn" id="me-int-save" type="button" disabled>Save interests</button></div>
     <div class="x-field"><span>Looking for${u.intent ? "" : ' <small class="x-meta">pick one so the right people find you</small>'}</span>
       <div class="x-seg" id="me-intent">${Object.keys(INTENT_BTN).map((k) => `<button aria-pressed="${u.intent === k}" data-v="${k}">${INTENT_BTN[k]}</button>`).join("")}</div></div>
     <div class="x-field"><label for="p-town-q">Town${window.MK_TOWNS && !window.MK_TOWNS.isKnown(u.town) ? ' <small class="x-meta">pick yours from the list</small>' : ""}</label>
@@ -762,6 +807,27 @@ function renderMe() {
     const { data, error } = await sb.from("profiles").update({ intent: b.dataset.v }).eq("id", S.uid).select().single();
     if (error) { toast("Couldn't save. Try again."); return; }
     S.me = data; renderMe(); toast("Saved");
+  };
+  const meInts = (u.interests || []).slice();
+  const savedInts = (u.interests || []).slice().sort().join("\0");
+  const syncMeInts = () => {
+    $("me-int-count").textContent = intCountLabel(meInts.length);
+    $("me-int-save").disabled = meInts.slice().sort().join("\0") === savedInts;
+  };
+  $("me-ints").onclick = (e) => {
+    const b = e.target.closest("[data-int]"); if (!b) return;
+    if (!toggleInterest(meInts, b.dataset.int)) return;
+    b.setAttribute("aria-pressed", meInts.includes(b.dataset.int));
+    $("me-int-err").textContent = "";
+    syncMeInts();
+  };
+  $("me-int-save").onclick = async () => {
+    if (meInts.length < INT_MIN) { $("me-int-err").textContent = INT_NEED; return; }
+    busy($("me-int-save"), true, "Saving…");
+    const { data, error } = await withTimeout(sb.from("profiles").update({ interests: meInts.slice() }).eq("id", S.uid).select().single());
+    busy($("me-int-save"), false);
+    if (error) { $("me-int-err").textContent = "Couldn't save. " + netMsg(error); $("me-int-save").disabled = false; return; }
+    S.me = data; renderMe(); toast("Interests saved");
   };
   $("admin").hidden = !S.admin;
   if (S.admin) renderAdmin();
