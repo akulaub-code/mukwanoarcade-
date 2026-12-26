@@ -849,6 +849,23 @@ async function saveSub(sub) {
   const { error } = await withTimeout(sb.rpc("save_push_subscription", { p_endpoint: j.endpoint, p_keys: j.keys }));
   return !error;
 }
+// Per-device: set only when the user taps "Turn off alerts". Sign-out unsubscribes without setting this.
+const ALERTS_OFF_KEY = "mk-alerts-off";
+function alertsOptedOut() {
+  try { return localStorage.getItem(ALERTS_OFF_KEY) === "1"; } catch (_) { return false; }
+}
+function setAlertsOptedOut(off) {
+  try { if (off) localStorage.setItem(ALERTS_OFF_KEY, "1"); else localStorage.removeItem(ALERTS_OFF_KEY); } catch (_) {}
+}
+async function linkPush() {
+  if (!(await navigator.serviceWorker.getRegistration())) await navigator.serviceWorker.register("/sw.js");
+  const reg = await withTimeout(navigator.serviceWorker.ready, 10000);
+  if (!reg || !reg.pushManager) throw new Error("no service worker");
+  let sub = await reg.pushManager.getSubscription();
+  if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64u(CFG.VAPID_PUBLIC_KEY) });
+  if (!(await saveSub(sub))) throw new Error("save failed");
+  return sub;
+}
 async function enableAlerts(btn) {
   if (!PUSH_OK) { toast(IOS ? "On iPhone, add Mukwano to your Home Screen first, then turn on alerts there." : "This browser can't show alerts."); return; }
   busy(btn, true, "Turning on…");
@@ -856,12 +873,8 @@ async function enableAlerts(btn) {
     let perm = Notification.permission;
     if (perm === "default") perm = await Notification.requestPermission();
     if (perm !== "granted") { $("alerts-ask").hidden = true; toast("Alerts are blocked. Allow notifications for this site in your browser settings."); return; }
-    if (!(await navigator.serviceWorker.getRegistration())) await navigator.serviceWorker.register("/sw.js");
-    const reg = await withTimeout(navigator.serviceWorker.ready, 10000);
-    if (!reg || !reg.pushManager) throw new Error("no service worker");
-    let sub = await reg.pushManager.getSubscription();
-    if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64u(CFG.VAPID_PUBLIC_KEY) });
-    if (!(await saveSub(sub))) throw new Error("save failed");
+    await linkPush();
+    setAlertsOptedOut(false);
     $("alerts-ask").hidden = true;
     toast("Alerts are on");
   } catch (_) {
@@ -872,6 +885,7 @@ async function disableAlerts(btn) {
   busy(btn, true, "Turning off…");
   const sub = await currentSub();
   if (sub) { await withTimeout(sb.rpc("delete_push_subscription", { p_endpoint: sub.endpoint }), 8000); try { await sub.unsubscribe(); } catch (_) {} }
+  setAlertsOptedOut(true);
   busy(btn, false);
   toast("Alerts are off on this phone");
   renderAlertsPref();
@@ -884,8 +898,15 @@ async function dropAlerts() {
 }
 async function maybeAskAlerts() {
   if (!PUSH_OK || Notification.permission === "denied") return;
-  const sub = Notification.permission === "granted" ? await currentSub() : null;
-  if (sub) { saveSub(sub); return; }   // already on: keep this phone linked to whoever is signed in
+  if (Notification.permission === "granted") {
+    $("alerts-ask").hidden = true;
+    if (alertsOptedOut()) return;   // they turned alerts off in Profile; don't nag or re-enable
+    const sub = await currentSub();
+    if (sub) { saveSub(sub); return; }   // already on: keep this phone linked to whoever is signed in
+    // Sign-out unsubscribed this phone. Permission is still granted, so restore quietly.
+    try { await linkPush(); renderAlertsPref(); } catch (_) {}
+    return;
+  }
   let later = 0; try { later = +localStorage.getItem("mk-alerts-later") || 0; } catch (_) {}
   if (Date.now() - later < 7 * 864e5) return;
   $("alerts-ask").hidden = false;
