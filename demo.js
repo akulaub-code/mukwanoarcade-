@@ -24,7 +24,7 @@
           "Maybe we can meet for coffee somewhere public sometime?", "Webale! Talk soon 🙂"
         ];
         const LIMIT = 20;
-        const S = { email: "demo.user@gmail.com", user: null, photo: "", filter: { min: 18, max: 99 }, likesToday: 0, gold: false, seen: new Set(), matches: [], blocked: new Set(), chat: null, mode: "signup", draft: { gender: "", seek: "", ints: [] }, plan: "week" };
+        const S = { email: "demo.user@gmail.com", user: null, photo: "", filter: { min: 18, max: 99, ver: false }, likesToday: 0, gold: false, seen: new Set(), matches: [], blocked: new Set(), chat: null, mode: "signup", draft: { gender: "", seek: "", ints: [] }, plan: "week" };
 
         const initials = (n) => n.slice(0, 2).toUpperCase();
         const grad = (id) => GRADS[id % GRADS.length];
@@ -43,6 +43,7 @@
           document.querySelectorAll(".x-view").forEach((el) => el.classList.toggle("is-on", el.id === "v-" + v));
           const tabbed = TABS.includes(v) || v === "chat";
           $("tabs").hidden = !tabbed;
+          if ($("rail")) $("rail").hidden = !tabbed;
           document.querySelectorAll("[data-tab]").forEach((b) => b.toggleAttribute("aria-current", false));
           const cur = v === "chat" ? "matches" : v;
           const tb = document.querySelector(`[data-tab="${cur}"]`);
@@ -51,6 +52,7 @@
           if (v === "matches") renderMatches();
           if (v === "gold") renderGold();
           if (v === "profile") renderMe();
+          syncRail();
           window.scrollTo(0, 0);
         }
         document.addEventListener("click", (e) => {
@@ -126,29 +128,61 @@
         function fillFilter() {
           const opts = (sel) => Array.from({ length: 82 }, (_, i) => i + 18).map((n) => `<option value="${n}"${n === sel ? " selected" : ""}>${n}${n === 99 ? "+" : ""}</option>`).join("");
           $("f-min").innerHTML = opts(S.filter.min); $("f-max").innerHTML = opts(S.filter.max);
+          if ($("f-ver")) $("f-ver").checked = !!S.filter.ver;
         }
         fillFilter();
-        $("f-min").onchange = $("f-max").onchange = () => {
+        $("f-min").onchange = $("f-max").onchange = $("f-ver").onchange = () => {
           let min = +$("f-min").value, max = +$("f-max").value;
           if (min > max) [min, max] = [max, min];
-          S.filter = { min, max }; fillFilter(); renderDeck();
+          S.filter = { min, max, ver: $("f-ver") && $("f-ver").checked }; fillFilter(); renderDeck();
         };
+        const INVITE_URL = "https://mukwano-arcade.pages.dev/";
+        function likesLabel() {
+          return S.gold ? "★ Gold · unlimited likes" : `${Math.max(0, LIMIT - S.likesToday)} of ${LIMIT} free likes left today`;
+        }
+        function syncRail() {
+          if (!$("rail") || !S.user) return;
+          const left = S.gold ? LIMIT : Math.max(0, LIMIT - S.likesToday);
+          const label = likesLabel();
+          $("rail-likes-label").textContent = label;
+          $("rail-likes-bar").style.width = (S.gold ? 100 : Math.round((left / LIMIT) * 100)) + "%";
+          $("rail-name").textContent = S.user.name + (ageFrom(S.user.birthdate) ? ", " + ageFrom(S.user.birthdate) : "");
+          $("rail-meta").textContent = [S.user.town, "Demo profile"].filter(Boolean).join(" · ");
+          $("rail-verify").textContent = "Open profile";
+          const ava = $("rail-ava");
+          ava.style.background = grad(0);
+          ava.innerHTML = S.photo ? `<img src="${S.photo}" alt="" />` : initials(S.user.name);
+        }
+        async function copyInvite(btn, statusEl) {
+          let ok = false;
+          try { await navigator.clipboard.writeText(INVITE_URL); ok = true; } catch (_) {}
+          if (btn) { const prev = btn.textContent; btn.textContent = ok ? "Copied" : "Copy failed"; setTimeout(() => { btn.textContent = prev; }, 1800); }
+          if (statusEl) statusEl.textContent = ok ? "Link copied" : "Couldn't copy. Share " + INVITE_URL;
+          toast(ok ? "Invite link copied" : "Couldn't copy the link");
+        }
+        if ($("rail-copy")) $("rail-copy").onclick = () => copyInvite($("rail-copy"), $("rail-copy-status"));
         function queue() {
           const want = S.user.seek === "Men" ? "Man" : "Woman";
           return PROFILES.filter((p) => p.g === want && !S.seen.has(p.id) && !S.blocked.has(p.id)
-            && p.age >= S.filter.min && (S.filter.max === 99 || p.age <= S.filter.max));
+            && p.age >= S.filter.min && (S.filter.max === 99 || p.age <= S.filter.max)
+            && (!S.filter.ver || p.ver));
         }
         function renderDeck() {
           const deck = $("deck");
           if (!S.gold && S.likesToday >= LIMIT) {
             deck.innerHTML = `<div class="x-panel"><span class="x-badge">★ Gold</span><h3>You've used all ${LIMIT} free likes today</h3><p class="x-meta">Free likes reset tomorrow. Go Gold for unlimited likes and see who already liked you.</p><button class="x-btn x-btn--gold" data-view="gold">See Gold plans</button></div>`;
+            syncRail();
             return;
           }
           const q = queue();
-          const counter = S.gold ? "★ Gold · unlimited likes" : `${LIMIT - S.likesToday} of ${LIMIT} free likes left today`;
+          const counter = likesLabel();
           if (!q.length) {
-            deck.innerHTML = `<div class="x-empty"><h3>You've seen everyone nearby</h3><p>Check back later for new people.</p><button class="x-btn" id="restart">Start over</button></div><p class="x-counter">${counter}</p>`;
-            $("restart").onclick = () => { S.seen = new Set(S.matches.map((m) => m.p.id)); renderDeck(); };
+            const narrowed = S.filter.min > 18 || S.filter.max < 99 || S.filter.ver;
+            deck.innerHTML = `<div class="x-empty-card"><span class="x-empty-card__mark" aria-hidden="true">♥</span><h3>You've seen everyone for now</h3><p>New people join every day. Check back later.</p><button class="x-btn x-btn--main" id="reload" type="button">Refresh</button><div class="x-empty-actions"><button class="x-btn" id="widen-filters" type="button">${narrowed ? "Widen filters" : "Reset filters"}</button><button class="x-btn" data-view="profile" type="button">Edit profile</button><button class="x-btn" id="empty-invite" type="button">Invite friends</button></div></div><p class="x-counter">${counter}</p>`;
+            $("reload").onclick = () => { S.seen = new Set(S.matches.map((m) => m.p.id)); renderDeck(); };
+            $("widen-filters").onclick = () => { S.filter = { min: 18, max: 99, ver: false }; fillFilter(); renderDeck(); };
+            $("empty-invite").onclick = () => copyInvite($("empty-invite"));
+            syncRail();
             return;
           }
           const p = q[0];
@@ -170,6 +204,7 @@
             if (p.likes) { S.matches.unshift({ p, msgs: [] }); openMatch(p); }
             renderDeck();
           };
+          syncRail();
         }
         function openMatch(p) {
           $("match-pair").innerHTML = `<div class="x-dot-ava" style="background:${grad(0)}">${S.photo ? `<img src="${S.photo}" alt="" />` : initials(S.user.name)}</div><div class="x-dot-ava" style="background:${grad(p.id)}">${initials(p.name)}</div>`;
@@ -285,7 +320,7 @@
         $("del-cancel").onclick = () => $("o-del").classList.remove("is-on");
         $("del-confirm").oninput = () => { $("del-go").disabled = $("del-confirm").value.trim().toUpperCase() !== "DELETE"; };
         $("del-go").onclick = () => { $("o-del").classList.remove("is-on"); toast("Demo: account deletion only works on the live app"); };
-        $("logout").onclick = () => { S.chat = null; toast("Signed out (demo keeps your profile until you reload)"); show("welcome"); };
+        $("logout").onclick = () => { S.chat = null; if ($("rail")) $("rail").hidden = true; toast("Signed out (demo keeps your profile until you reload)"); show("welcome"); };
 
         document.addEventListener("keydown", (e) => {
           if (e.key === "Escape") document.querySelectorAll(".x-overlay.is-on").forEach((o) => o.id !== "o-pay" && o.classList.remove("is-on"));
