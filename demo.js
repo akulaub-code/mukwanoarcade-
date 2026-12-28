@@ -1,4 +1,5 @@
       (function () {
+        if (window.MK_BOOT) window.MK_BOOT.done();
         const $ = (id) => document.getElementById(id);
         const INTERESTS = [
           "Music", "Church", "Football", "Cooking", "Travel", "Business", "Movies", "Fitness",

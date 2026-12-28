@@ -110,6 +110,10 @@ document.querySelectorAll("[data-mode-note]").forEach((el) => (el.textContent = 
 
 /* ---------- navigation ---------- */
 const TABS = ["discover", "matches", "plans", "gold", "profile"];
+function finishBoot() {
+  if (window.MK_BOOT) window.MK_BOOT.done();
+  else document.documentElement.classList.remove("mk-boot", "mk-boot-fail");
+}
 function show(v) {
   document.querySelectorAll(".x-view").forEach((el) => el.classList.toggle("is-on", el.id === "v-" + v));
   const tabbed = TABS.includes(v) || v === "chat";
@@ -127,6 +131,7 @@ function show(v) {
   if (v === "profile") renderMe();
   syncRail();
   window.scrollTo(0, 0);
+  finishBoot();
 }
 document.addEventListener("click", (e) => {
   const t = e.target.closest("[data-view],[data-tab]");
@@ -160,8 +165,13 @@ async function afterSignIn(user) {
   S.uid = user.id;
   S.email = user.email || "";
   cleanUrl();
-  const { data: prof, error } = await sb.from("profiles").select("*").eq("id", user.id).maybeSingle();
-  if (error) { signedInAs = null; $("auth-err").textContent = "Couldn't load your profile. " + error.message; show("welcome"); return; }
+  const { data: prof, error } = await withTimeout(sb.from("profiles").select("*").eq("id", user.id).maybeSingle());
+  if (error) {
+    signedInAs = null;
+    $("auth-err").textContent = "Couldn't load your profile. " + error.message;
+    show("welcome");
+    return;
+  }
   if (!prof) {
     const g = (user.user_metadata && (user.user_metadata.given_name || user.user_metadata.full_name)) || "";
     if (!$("s-name").value && g) $("s-name").value = String(g).split(" ")[0].slice(0, 40);
@@ -196,6 +206,7 @@ function resetState() {
 // Supabase warns against awaiting its own calls inside this callback, so hand off with setTimeout.
 sb.auth.onAuthStateChange((event, session) => {
   if ((event === "INITIAL_SESSION" || event === "SIGNED_IN") && session) setTimeout(() => afterSignIn(session.user), 0);
+  if (event === "INITIAL_SESSION" && !session) finishBoot();
   if (event === "SIGNED_OUT") { resetState(); show("welcome"); }
 });
 async function refreshAdmin() {
@@ -1466,4 +1477,12 @@ document.addEventListener("keydown", (e) => {
 
 /* ---------- resume an existing session ---------- */
 // Belt and braces for older supabase-js builds that don't emit INITIAL_SESSION.
-sb.auth.getSession().then(({ data }) => { if (data.session) afterSignIn(data.session.user); });
+withTimeout(sb.auth.getSession()).then((result) => {
+  if (result && result.error && result.error.message === "TIMEOUT") {
+    if (window.MK_BOOT && window.MK_BOOT.pending) window.MK_BOOT.fail("Still opening your account.");
+    return;
+  }
+  const session = result && result.data && result.data.session;
+  if (session) afterSignIn(session.user);
+  else if (!signedInAs) finishBoot();
+});

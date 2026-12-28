@@ -355,7 +355,33 @@
       .l-final .x-btn { max-width: 380px; }
       .l-foot { padding: 24px var(--l-pad) 32px; display: flex; flex-direction: column; gap: 6px; }
       @media (min-width: 600px) { .l-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+      /* Signed-in boot: hide the landing page from the first paint until the right view is ready */
+      #v-boot { display: none; }
+      html.mk-boot, html.mk-boot body { background: var(--fill-primary-on); }
+      html.mk-boot .x-view:not(#v-boot),
+      html.mk-boot .x-tabs,
+      html.mk-boot .x-rail { display: none !important; }
+      html.mk-boot #v-boot {
+        display: flex; align-items: center; justify-content: center; text-align: center;
+        min-height: calc(100dvh - 48px); padding: 32px 20px; gap: 12px;
+      }
+      .x-boot { display: flex; flex-direction: column; align-items: center; gap: 12px; max-width: 320px; }
+      .x-boot__mark {
+        width: 56px; height: 56px; border-radius: 50%; display: flex; align-items: center; justify-content: center;
+        background: var(--x-red); color: var(--x-on-red); font-size: 26px; box-shadow: 0 0 0 4px var(--x-gold-soft);
+      }
+      .x-boot h1 { margin: 0; font: var(--type-heading); color: var(--x-red); }
+      .x-boot p { margin: 0; color: var(--text-secondary); font: var(--type-small); }
+      .x-boot .x-btn { width: auto; min-width: 168px; }
+      .x-boot .x-btn[hidden] { display: none; }
+      html.mk-boot-fail .x-spin { display: none; }
+      @media (prefers-reduced-motion: reduce) { html.mk-boot .x-spin { animation: none; border-top-color: var(--x-red); } }
       @media (min-width: 900px) {
+        html.mk-boot .page { max-width: 1200px; }
+        html.mk-boot .x-app { display: flex; max-width: 430px; background: transparent; border-inline: 0; }
+        html.mk-boot .x-app > #v-boot {
+          background: transparent; border: 0; box-shadow: none; min-height: calc(100dvh - 48px);
+        }
         #v-welcome.is-on { max-width: 1160px; padding: 0 0 20px; background: transparent; min-height: 0; border: 0; box-shadow: none; }
         .x-land { --l-pad: 0px; }
         .l-hero { border-radius: 28px; margin-top: 4px; min-height: min(86vh, 720px); flex-direction: row; align-items: center; justify-content: space-between; gap: 32px; padding: 0 56px; box-sizing: border-box; }
@@ -390,11 +416,25 @@
         .l-foot .x-note { text-align: left; }
       }
     </style>
+    <script src="config.js"></script>
+    <script src="boot-auth.js"></script>
   </head>
   <body>
     <div class="page" id="top">
       <div class="x-offline" id="offline" role="status" hidden>You're offline. We'll reconnect when your data comes back.</div>
       <main class="x-app" id="app">
+        <!-- 0 Signed-in boot loader (shown from first paint when a session is stored) -->
+        <section class="x-view x-view--bare" id="v-boot" aria-label="Opening Mukwano Arcade" aria-live="polite">
+          <div class="x-boot">
+            <span class="x-boot__mark" aria-hidden="true">♥</span>
+            <h1>Mukwano Arcade</h1>
+            <div class="x-spin" aria-hidden="true"></div>
+            <p id="boot-msg">Opening your account…</p>
+            <button class="x-btn x-btn--main" id="boot-retry" type="button" hidden>Retry</button>
+            <button class="x-btn" id="boot-welcome" type="button" hidden>Show welcome page</button>
+          </div>
+        </section>
+
         <!-- 1 Welcome / landing -->
         <section class="x-view x-view--bare is-on x-land" id="v-welcome" aria-label="Welcome">
           <header class="l-hero">
@@ -680,7 +720,6 @@
     <script src="hark.js"></script>
     <script src="towns-data.js"></script>
     <script src="towns.js"></script>
-    <script src="config.js"></script>
     <script src="boot.js"></script>
   <!-- Cloudflare Pages Analytics --><script defer src='https://static.cloudflareinsights.com/beacon.min.js' data-cf-beacon='{"token": "bf69a30563dc408582928646e0869fc2"}'></script><!-- Cloudflare Pages Analytics --></body>
 </html>
