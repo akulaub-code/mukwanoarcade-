@@ -112,7 +112,7 @@ document.querySelectorAll("[data-mode-note]").forEach((el) => (el.textContent = 
 const TABS = ["discover", "matches", "plans", "gold", "profile"];
 function finishBoot() {
   if (window.MK_BOOT) window.MK_BOOT.done();
-  else document.documentElement.classList.remove("mk-boot", "mk-boot-fail");
+  else document.documentElement.classList.remove("mk-boot", "mk-boot-fail", "mk-boot-slow");
 }
 function show(v) {
   document.querySelectorAll(".x-view").forEach((el) => el.classList.toggle("is-on", el.id === "v-" + v));

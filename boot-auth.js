@@ -4,6 +4,7 @@
 (function () {
   var root = document.documentElement;
   var WATCH_MS = window.MK_BOOT_MS || 20000;
+  var SLOW_MS = window.MK_BOOT_SLOW_MS || 1500;
 
   function liveApp() {
     var c = window.MUKWANO_CONFIG;
@@ -47,18 +48,20 @@
   }
 
   function setMsg(text) {
-    var el = document.getElementById("boot-msg");
-    if (el) el.textContent = text;
+    var visible = document.getElementById("boot-msg");
+    var status = document.getElementById("boot-status");
+    if (visible) visible.textContent = text;
+    if (status) status.textContent = text;
   }
 
   function showFail(text) {
     if (!root.classList.contains("mk-boot") || window.MK_BOOT.doneCalled) return;
     root.classList.add("mk-boot-fail");
     setMsg(text || "Still opening your account.");
-    var retry = document.getElementById("boot-retry");
-    var welcome = document.getElementById("boot-welcome");
-    if (retry) retry.hidden = false;
-    if (welcome) welcome.hidden = false;
+    var boot = document.getElementById("v-boot");
+    var fail = document.getElementById("boot-fail");
+    if (boot) boot.setAttribute("aria-busy", "false");
+    if (fail) fail.hidden = false;
   }
 
   function bindFailActions() {
@@ -80,7 +83,9 @@
     done: function () {
       this.doneCalled = true;
       this.pending = false;
-      root.classList.remove("mk-boot", "mk-boot-fail");
+      root.classList.remove("mk-boot", "mk-boot-fail", "mk-boot-slow");
+      var boot = document.getElementById("v-boot");
+      if (boot) boot.setAttribute("aria-busy", "false");
     },
     fail: function (text) {
       bindFailActions();
@@ -93,6 +98,12 @@
 
   root.classList.add("mk-boot");
   window.MK_BOOT.pending = true;
+
+  setTimeout(function () {
+    if (window.MK_BOOT.pending && root.classList.contains("mk-boot") && !root.classList.contains("mk-boot-fail")) {
+      root.classList.add("mk-boot-slow");
+    }
+  }, SLOW_MS);
 
   function arm() {
     bindFailActions();
