@@ -379,7 +379,8 @@
         width: min(280px, calc(100vw - 40px)); display: flex; flex-direction: column; align-items: center; gap: 12px;
       }
       .x-boot__slow { opacity: 0; visibility: hidden; transition: opacity 0.35s ease; pointer-events: none; }
-      html.mk-boot-slow .x-boot__slow, html.mk-boot-fail .x-boot__slow { opacity: 1; visibility: visible; }
+      html.mk-boot-slow .x-boot__slow { opacity: 1; visibility: visible; }
+      html.mk-boot-fail .x-boot__slow { opacity: 1; visibility: visible; transition: none; }
       .x-boot p { margin: 0; color: var(--text-secondary); font: var(--type-small); }
       .x-boot .x-btn { width: auto; min-width: 168px; }
       .x-boot .x-btn[hidden], .x-boot__fail[hidden] { display: none; }
