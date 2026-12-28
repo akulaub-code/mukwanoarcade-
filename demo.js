@@ -76,7 +76,7 @@
         }
         function toast(t) { const el = $("toast"); el.textContent = t; el.classList.add("is-on"); clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.remove("is-on"), 2200); }
 
-        const TABS = ["discover", "matches", "gold", "profile"];
+        const TABS = ["discover", "matches", "plans", "gold", "profile"];
         function show(v) {
           document.querySelectorAll(".x-view").forEach((el) => el.classList.toggle("is-on", el.id === "v-" + v));
           const tabbed = TABS.includes(v) || v === "chat";
@@ -88,6 +88,7 @@
           if (tb) tb.setAttribute("aria-current", "page");
           if (v === "discover") renderDeck();
           if (v === "matches") renderMatches();
+          if (v === "plans") renderPlans();
           if (v === "gold") renderGold();
           if (v === "profile") renderMe();
           syncRail();
@@ -307,6 +308,30 @@
           };
         };
         function block(name) { S.blocked.add(S.chat); S.chat = null; closeMenu(); $("typing").textContent = ""; toast(name + " is blocked"); show("matches"); }
+
+        /* Plans (demo) */
+        const DEMO_PROMPT = { q: "Where's the best rolex in Kampala?", answers: [
+          { id: 1, body: "The one near Wandegeya, extra chapati." },
+          { id: 6, body: "Kabalagala after 9pm, no debate." }
+        ]};
+        const DEMO_PLANS = [
+          { id: 1, title: "Rolex and a walk", interest: "Cafes & Food", when: "Sat 4:00 pm", place: "Acacia Mall food court", n: 3, cap: 6, host: 1 },
+          { id: 2, title: "Sunday football", interest: "Football", when: "Sun 5:00 pm", place: "Lugogo cricket oval grounds", n: 5, cap: 8, host: 6 }
+        ];
+        function renderPlans() {
+          if ($("plans-verify")) $("plans-verify").innerHTML = "";
+          $("plans-prompt").innerHTML = `<article class="x-prompt-card"><p class="x-rail-kicker">This week's question</p><h3>${esc(DEMO_PROMPT.q)}</h3>
+            <label class="x-field"><span>Your short answer</span><textarea id="ans-body" maxlength="180" placeholder="Keep it short and friendly"></textarea></label>
+            <button class="x-btn x-btn--main" id="ans-save" type="button">Post answer</button></article>
+            <h3 class="x-subhead">Answers</h3>
+            <div class="x-stack">${DEMO_PROMPT.answers.map((a) => { const p = PROFILES.find((x) => x.id === a.id); return `<button class="x-answer" type="button"><span class="x-dot-ava" style="background:${grad(p.id)}">${initials(p.name)}</span><span><b>${esc(p.name)}, ${p.age}</b><small class="x-meta">${esc(p.town)}</small><div>${esc(a.body)}</div></span></button>`; }).join("")}</div>`;
+          $("ans-save").onclick = () => toast("Demo: answers stay on this page only");
+          const mine = (S.user && S.user.ints) || [];
+          $("plans-meetups").innerHTML = DEMO_PLANS.map((p) => `<button class="x-meetup${mine.includes(p.interest) ? " is-match" : ""}" type="button">
+            <div class="x-meetup-meta">${mine.includes(p.interest) ? '<span class="x-mini is-shared">Matches your interests</span>' : ""}<span class="x-mini">${esc(p.interest)}</span><span class="x-mini">${p.n}/${p.cap} going</span></div>
+            <h3>${esc(p.title)}</h3><p class="x-meta">${esc(p.when)} · ${esc(p.place)}</p></button>`).join("");
+          $("plans-create").onclick = () => toast("Demo: creating a plan works on the live app");
+        }
 
         /* Gold */
         function renderGold() {

@@ -49,7 +49,7 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
   } catch {
     return json(400, { error: "bad json" });
   }
-  if (!["match", "message", "verify"].includes(type) || !Number.isSafeInteger(id) || id <= 0) return json(400, { error: "bad job" });
+  if (!["match", "message", "verify", "prompt"].includes(type) || !Number.isSafeInteger(id) || id <= 0) return json(400, { error: "bad job" });
 
   const { data, error } = await deps.pushJob(type, id, secret); // the database checks the secret
   if (error) return /BAD_SECRET/.test(error.message) ? json(401, { error: "unauthorized" }) : json(500, { error: "job failed" });

@@ -181,6 +181,35 @@
       .x-compose { display: flex; gap: 8px; position: sticky; bottom: 84px; background: var(--fill-primary-on); padding-top: 8px; }
       .x-compose .x-btn { width: auto; }
       .x-plans { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
+      .x-plans-layout { display: flex; flex-direction: column; gap: 16px; }
+      .x-prompt-card, .x-meetup {
+        border-radius: var(--r-l); border: 1px solid var(--stroke-secondary); background: var(--fill-tertiary);
+        padding: 16px; display: flex; flex-direction: column; gap: 10px;
+      }
+      .x-prompt-card { background: var(--x-gold-soft); border-color: var(--x-card-line); }
+      .x-prompt-card h3, .x-meetup h3 { margin: 0; font: var(--type-heading); }
+      .x-answer, .x-meetup { cursor: pointer; }
+      .x-answer {
+        display: flex; gap: 12px; align-items: flex-start; width: 100%; text-align: left;
+        background: var(--fill-primary-on); border: 1px solid var(--stroke-secondary); border-radius: var(--r-m);
+        color: inherit; font: inherit; padding: 12px;
+      }
+      .x-answer b, .x-meetup b { font: var(--type-body-strong); }
+      .x-answer > span:last-child { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+      .x-answer small { display: block; }
+      .x-plans-layout .x-top { flex-wrap: wrap; }
+      .x-plans-layout .x-top .x-btn { white-space: nowrap; flex: none; }
+      .x-meetup-list { display: flex; flex-direction: column; gap: 10px; }
+      .x-meetup-meta { display: flex; flex-wrap: wrap; gap: 6px; }
+      .x-meetup.is-match { box-shadow: inset 0 0 0 1px var(--x-gold); }
+      .x-plans-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+      .x-plans-actions .x-btn { width: auto; min-width: 120px; }
+      .x-plan-chat { max-height: 280px; }
+      @media (min-width: 900px) {
+        .x-plans-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 18px; align-items: start; }
+        .x-prompt-card, .x-meetup { background: var(--x-card); }
+        .x-prompt-card { background: var(--x-gold-soft); }
+      }
       .x-plan { border-radius: var(--r-m); border: 1px solid var(--stroke-primary); background: var(--fill-primary-on); padding: 14px; text-align: left; cursor: pointer; color: inherit; font: inherit; min-height: 88px; }
       .x-plan b { display: block; font: var(--type-heading); }
       .x-plan[aria-pressed="true"] { border: 2px solid var(--x-gold); }
@@ -190,7 +219,7 @@
         border-top: 1px solid var(--stroke-primary); padding: 6px 6px calc(6px + env(safe-area-inset-bottom)); z-index: 5; box-sizing: border-box;
       }
       .x-tabs[hidden] { display: none; }
-      .x-tabs button { min-height: 56px; background: none; border: 0; color: var(--text-secondary); font: var(--type-tag); cursor: pointer; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; border-radius: var(--r-s); }
+      .x-tabs button { min-height: 56px; background: none; border: 0; color: var(--text-secondary); font: var(--type-tag); cursor: pointer; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; border-radius: var(--r-s); white-space: nowrap; padding: 0 2px; }
       .x-tabs button span { font-size: 20px; line-height: 1; }
       .x-tabs button[aria-current="page"] { color: var(--x-red); }
       .x-overlay { position: fixed; inset: 0; z-index: 10; display: none; align-items: center; justify-content: center; padding: 20px; background: rgb(40 6 12 / 0.72); backdrop-filter: blur(8px); }
@@ -483,6 +512,20 @@
           <div id="deck"></div>
         </section>
 
+        <!-- 5b Plans -->
+        <section class="x-view" id="v-plans" aria-label="Plans">
+          <div class="x-top"><h2>Plans</h2><span class="x-logo">Mukwano Arcade</span></div>
+          <div id="plans-verify"></div>
+          <div class="x-plans-layout">
+            <div class="x-stack" id="plans-prompt"></div>
+            <div class="x-stack">
+              <div class="x-top"><h3>Meetups in Kampala</h3><button class="x-btn x-btn--main" id="plans-create" type="button" style="width:auto">Create a plan</button></div>
+              <p class="x-hint">Meet in a public place, like a busy café, mall, or park. Tell a friend where you're going.</p>
+              <div class="x-meetup-list" id="plans-meetups"></div>
+            </div>
+          </div>
+        </section>
+
         <!-- 6 Matches -->
         <section class="x-view" id="v-matches" aria-label="Matches">
           <div class="x-top"><h2>Matches</h2></div>
@@ -546,6 +589,7 @@
         <nav class="x-tabs" id="tabs" aria-label="App" hidden>
           <button data-tab="discover"><span aria-hidden="true">♥</span>Discover</button>
           <button data-tab="matches"><span aria-hidden="true">✉</span>Matches<b class="x-count" data-badge="matches" hidden></b></button>
+          <button data-tab="plans"><span aria-hidden="true">☰</span>Plans</button>
           <button data-tab="profile"><span aria-hidden="true">☺</span>Profile</button>
         </nav>
 
@@ -593,6 +637,7 @@
 
       <!-- Chat menu / report -->
       <div class="x-overlay" id="o-prof" role="dialog" aria-modal="true" aria-label="Profile"><div class="x-sheet x-sheet--profile" id="prof-body"></div></div>
+      <div class="x-overlay" id="o-plan" role="dialog" aria-modal="true" aria-labelledby="plan-h"><div class="x-sheet" id="plan-body"></div></div>
       <div class="x-overlay" id="o-menu" role="dialog" aria-modal="true" aria-labelledby="menu-h">
         <div class="x-sheet" id="menu-body"></div>
       </div>
@@ -606,7 +651,7 @@
       <div class="x-overlay" id="o-del" role="dialog" aria-modal="true" aria-labelledby="del-h">
         <div class="x-sheet">
           <h2 id="del-h">Delete your account?</h2>
-          <p class="x-meta">This permanently deletes your profile, photos, selfie, likes, matches and messages. It can't be undone.</p>
+          <p class="x-meta">This permanently deletes your profile, photos, selfie, likes, matches, messages, prompt answers, plans and group chats. It can't be undone.</p>
           <label class="x-field"><span>Type DELETE to confirm</span><input class="x-input" id="del-confirm" autocomplete="off" autocapitalize="characters" /></label>
           <p class="x-err" id="del-err" role="alert"></p>
           <button class="x-btn x-btn--danger" id="del-go" type="button" disabled>Delete forever</button>
