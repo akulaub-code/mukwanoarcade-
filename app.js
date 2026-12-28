@@ -103,7 +103,17 @@ function safePhoto(url) {
 function avaInner(p) { const u = safePhoto(p && p.photo_url); return u ? `<img src="${esc(u)}" alt="" loading="lazy" />` : initials(p && p.name); }
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 function toast(t) { const el = $("toast"); el.textContent = t; el.classList.add("is-on"); clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.remove("is-on"), 2400); }
-function busy(btn, on, label) { if (!btn) return; btn.disabled = on; if (on) { btn.dataset.l = btn.textContent; btn.textContent = label || "Please wait…"; } else if (btn.dataset.l) btn.textContent = btn.dataset.l; }
+function busy(btn, on, label) {
+  if (!btn) return;
+  btn.disabled = on;
+  if (on) {
+    if (btn.dataset.l == null) btn.dataset.l = btn.innerHTML;
+    btn.textContent = label || "Please wait…";
+  } else if (btn.dataset.l != null) {
+    btn.innerHTML = btn.dataset.l;
+    delete btn.dataset.l;
+  }
+}
 
 // live mode: hide demo hints
 document.querySelectorAll("[data-mode-note]").forEach((el) => (el.textContent = "18+ only"));
@@ -1437,6 +1447,19 @@ async function renderAdmin() {
   }));
 }
 
+const SWITCH_SLOW_MS = window.MK_SWITCH_SLOW_MS || 1500;
+const SWITCH_FAIL_MS = window.MK_SWITCH_FAIL_MS || 8000;
+const SWITCH_MS = window.MK_SWITCH_MS || 12000;
+let switchSlowTimer = 0, switchFailTimer = 0, switchTimer = 0;
+function clearSwitchTimers() {
+  clearTimeout(switchSlowTimer);
+  clearTimeout(switchFailTimer);
+  clearTimeout(switchTimer);
+  switchSlowTimer = switchFailTimer = switchTimer = 0;
+}
+function restoreAccountButtons() {
+  ["logout", "logout-nav", "switch-acct", "switch-acct-nav"].forEach((id) => busy($(id), false));
+}
 function holdBoot(msg) {
   const root = document.documentElement;
   root.classList.add("mk-boot");
@@ -1447,20 +1470,55 @@ function holdBoot(msg) {
   }
   const boot = $("v-boot");
   if (boot) boot.setAttribute("aria-busy", "true");
+  const fail = $("boot-fail");
+  if (fail) fail.hidden = true;
   const visible = $("boot-msg");
   const status = $("boot-status");
   if (visible) visible.textContent = msg;
   if (status) status.textContent = msg;
 }
+function showSwitchEscape(msg) {
+  if (!switchingAccount) return;
+  const root = document.documentElement;
+  root.classList.add("mk-boot-fail");
+  const visible = $("boot-msg");
+  const status = $("boot-status");
+  if (visible) visible.textContent = msg;
+  if (status) status.textContent = msg;
+  const boot = $("v-boot");
+  if (boot) boot.setAttribute("aria-busy", "false");
+  const fail = $("boot-fail");
+  if (fail) fail.hidden = false;
+  const retry = $("boot-retry");
+  const welcome = $("boot-welcome");
+  if (retry) retry.onclick = () => location.reload();
+  if (welcome) welcome.onclick = () => failSwitch("Account switch was cancelled. Continue with Google to sign in.");
+}
+function armSwitchWatch() {
+  clearSwitchTimers();
+  switchSlowTimer = setTimeout(() => {
+    if (switchingAccount && document.documentElement.classList.contains("mk-boot")) {
+      document.documentElement.classList.add("mk-boot-slow");
+    }
+  }, SWITCH_SLOW_MS);
+  switchFailTimer = setTimeout(() => {
+    showSwitchEscape("Switching accounts is taking longer than usual.");
+  }, SWITCH_FAIL_MS);
+  switchTimer = setTimeout(() => {
+    if (switchingAccount) failSwitch("Switching accounts is taking too long. Continue with Google to sign in.");
+  }, SWITCH_MS);
+}
 function failSwitch(message) {
+  clearSwitchTimers();
   switchingAccount = false;
+  restoreAccountButtons();
   finishBoot();
   show("welcome");
   $("auth-err").textContent = message;
 }
 async function endSession() {
   await withTimeout(dropAlerts(), 6000);
-  await sb.auth.signOut();          // fires SIGNED_OUT, which resets state
+  await withTimeout(sb.auth.signOut(), 8000);          // fires SIGNED_OUT, which resets state
   resetState();
 }
 async function signOutNow(btn) {
@@ -1475,16 +1533,23 @@ async function switchAccountNow(btn) {
   switchingAccount = true;
   busy(btn, true, "Switching…");
   holdBoot("Opening Google to switch accounts…");
+  armSwitchWatch();
   try {
     await endSession();
+    if (!switchingAccount) return;
     const { error } = await startGoogleSignIn({ chooseAccount: true });
     if (error) throw error;
     // on success the browser leaves for Google's account chooser
   } catch (e) {
     failSwitch("Couldn't start switching accounts. Continue with Google and pick a different account.");
-    busy(btn, false);
   }
 }
+// Back from Google's account chooser can restore this page from the back-forward cache
+// with the switch loader still held. Drop that stuck state and show welcome.
+window.addEventListener("pageshow", (event) => {
+  if (!event.persisted || !switchingAccount) return;
+  failSwitch("Account switch was cancelled. Continue with Google to sign in.");
+});
 ["logout", "logout-nav"].forEach((id) => { if ($(id)) $(id).onclick = () => signOutNow($(id)); });
 ["switch-acct", "switch-acct-nav"].forEach((id) => { if ($(id)) $(id).onclick = () => switchAccountNow($(id)); });
 
