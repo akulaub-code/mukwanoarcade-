@@ -1,6 +1,6 @@
 // Mukwano Arcade service worker: makes the app installable, quick to open on slow data, and shows push alerts.
 // Only caches this site's own files. Never touches Supabase or Google (accounts, chats, photos).
-const CACHE = "mukwano-v3";
+const CACHE = "mukwano-v5";
 const SHELL = ["/", "/index.html", "/hark.css", "/hark-hero.css", "/hark.js", "/boot.js", "/app.js", "/demo.js",
   "/towns-data.js", "/towns.js", "/hero.jpg", "/icon-192.png", "/terms", "/privacy", "/safety"];
 
@@ -40,7 +40,7 @@ self.addEventListener("fetch", (e) => {
 });
 
 // ---------- push alerts (sent by the "notify" Edge Function; never contain message text) ----------
-const safeUrl = (u) => (typeof u === "string" && /^\/(\?open=(matches|admin|chat&m=\d+))?$/.test(u) ? u : "/?open=matches");
+const safeUrl = (u) => (typeof u === "string" && /^\/(\?open=(matches|admin|plans|plans&p=\d+|chat&m=\d+))?$/.test(u) ? u : "/?open=matches");
 
 self.addEventListener("push", (e) => {
   let d = {};

@@ -10,3 +10,5 @@ Add these GitHub Actions repository secrets before the first deploy:
 - `CLOUDFLARE_ACCOUNT_ID` — the Cloudflare account ID that owns the `mukwano-arcade` Pages project
 
 The `supabase/functions/notify/` directory holds the source of the live `notify` Supabase Edge Function. It is deployed with `verify_jwt: false` and reads credentials from Supabase Edge Function secrets.
+
+Plans (weekly prompt + Kampala meetups) needs `supabase/migrations/20261228_plans_social.sql` applied in the Supabase SQL editor before the matching site deploy. After that SQL is applied, redeploy the `notify` Edge Function so it accepts the new `prompt` and `plan_join` push types. The deploy workflow does not publish files under `supabase/`.

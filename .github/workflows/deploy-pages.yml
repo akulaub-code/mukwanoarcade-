@@ -49,6 +49,10 @@ jobs:
             echo "::error::./_site/.github must not exist"
             exit 1
           fi
+          if find ./_site -iname '*.sql' | grep -q .; then
+            echo "::error::SQL files must not be published as site assets"
+            exit 1
+          fi
           echo "Staged public site:"
           find ./_site -maxdepth 1 -mindepth 1 | sort
 

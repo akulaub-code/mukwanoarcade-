@@ -62,7 +62,7 @@ const PHOTO_MAX = 15 * 1024 * 1024; // raw limit; photos are shrunk to a ~1 MB J
 const S = { email: "", uid: null, me: null, admin: false, photoFile: null, filter: loadFilter(), gold: false, deck: [], matches: [], chat: null, chatSub: null, mode: "signup", draft: { gender: "", seek: "", intent: "", ints: [] }, plan: "week" };
 
 // Where a push alert or link wants to land (?open=chat&m=12 / matches / admin). Read before the URL is cleaned.
-const OPEN = (() => { const q = new URLSearchParams(location.search); return { open: q.get("open"), m: q.get("m") }; })();
+const OPEN = (() => { const q = new URLSearchParams(location.search); return { open: q.get("open"), m: q.get("m"), p: q.get("p") }; })();
 const TIMEOUT_MS = window.MK_TIMEOUT_MS || 15000;
 // Weak network: a request that hangs turns into an error with a Retry button instead of a spinner forever.
 function withTimeout(p, ms = TIMEOUT_MS) {
@@ -109,7 +109,7 @@ function busy(btn, on, label) { if (!btn) return; btn.disabled = on; if (on) { b
 document.querySelectorAll("[data-mode-note]").forEach((el) => (el.textContent = "18+ only"));
 
 /* ---------- navigation ---------- */
-const TABS = ["discover", "matches", "gold", "profile"];
+const TABS = ["discover", "matches", "plans", "gold", "profile"];
 function show(v) {
   document.querySelectorAll(".x-view").forEach((el) => el.classList.toggle("is-on", el.id === "v-" + v));
   const tabbed = TABS.includes(v) || v === "chat";
@@ -119,8 +119,10 @@ function show(v) {
   const tb = document.querySelector(`[data-tab="${v === "chat" ? "matches" : v}"]`);
   if (tb) tb.setAttribute("aria-current", "page");
   if (v !== "chat") stopChat();
+  if (v !== "plans") stopPlanChat();
   if (v === "discover") loadDeck();
   if (v === "matches") loadMatches();
+  if (v === "plans") loadPlans();
   if (v === "gold") renderGold();
   if (v === "profile") renderMe();
   syncRail();
@@ -426,13 +428,14 @@ function renderDeck() {
   syncRail();
 }
 async function swipe(p, liked) {
-  $("pass").disabled = $("like").disabled = true;
+  if ($("pass")) $("pass").disabled = true;
+  if ($("like")) $("like").disabled = true;
   const { error } = await sb.from("swipes").insert({ swiper_id: S.me.id, target_id: p.id, liked });
   if (error) {
     if (String(error.message).includes("DAILY_LIMIT")) { S.used = LIMIT; return goldWall(); }
-    if (String(error.message).includes("NO_PHOTO")) { toast("Add a profile photo first."); $("pass").disabled = $("like").disabled = false; return; }
+    if (String(error.message).includes("NO_PHOTO")) { toast("Add a profile photo first."); if ($("pass")) $("pass").disabled = false; if ($("like")) $("like").disabled = false; return; }
     if (error.code === "23505") { S.deck.shift(); return renderDeck(); }   // already swiped (e.g. two tabs)
-    toast("Something went wrong. Try again."); $("pass").disabled = $("like").disabled = false; return;
+    toast("Something went wrong. Try again."); if ($("pass")) $("pass").disabled = false; if ($("like")) $("like").disabled = false; return;
   }
   S.deck.shift();
   if (liked) {
@@ -614,13 +617,19 @@ function maybeSafety() {
 }
 $("safety-ok").onclick = () => { try { localStorage.setItem("mk-safety-ok", "1"); } catch (_) {} $("o-safety").classList.remove("is-on"); };
 $("chat-name").onclick = () => S.chat && openProfile(S.chat.other_id, "inchat");
-// from = "inchat" (opened from a chat), a match object (show "Message"), or null (a like still waiting)
+// from = "inchat" (opened from a chat), "plans" (opened from Plans), a match object (show "Message"), or null (a like still waiting)
 async function openProfile(pid, from) {
   $("prof-body").innerHTML = `<p class="x-empty" style="padding:24px">Loading…</p>`;
   $("o-prof").classList.add("is-on");
-  const { data, error } = await sb.rpc("match_profile", { pid });
+  const rpc = from === "plans" ? "plans_profile" : "match_profile";
+  const { data, error } = await sb.rpc(rpc, { pid });
   const p = data && data[0];
   if (error || !p) { $("prof-body").innerHTML = `<div class="x-card__body"><p>Couldn't load this profile.</p><button class="x-btn" id="prof-close">Close</button></div>`; $("prof-close").onclick = closeProfile; return; }
+  let likeOk = false;
+  if (from === "plans") {
+    const liked = await withTimeout(sb.rpc("plans_can_like", { pid }), 8000);
+    likeOk = liked.data === true;
+  }
   $("prof-body").innerHTML = `<div class="x-ava" style="background:${grad(p.id)}" aria-hidden="true">${avaInner(p)}${p.verified ? '<span class="x-badge">✓ Verified</span>' : ""}</div>
     <div class="x-card__body">
       <h3>${esc(p.name)}, ${p.age}</h3>
@@ -629,12 +638,28 @@ async function openProfile(pid, from) {
       ${p.bio ? `<p>${esc(p.bio)}</p>` : ""}
       ${sharedNoteHtml(sharedList(p.interests, S.me && S.me.interests).length)}
       <div class="x-tags">${interestTagsHtml(p.interests, S.me && S.me.interests)}</div>
-      ${from && from !== "inchat" ? `<button class="x-btn x-btn--main" id="prof-chat">Message ${esc(p.name)}</button>` : ""}
+      ${from && from !== "inchat" && from !== "plans" ? `<button class="x-btn x-btn--main" id="prof-chat">Message ${esc(p.name)}</button>` : ""}
+      ${likeOk ? `<button class="x-btn x-btn--main" id="prof-like">♥ Like ${esc(p.name)}</button>` : ""}
       ${!from ? `<p class="x-meta">You liked ${esc(p.name)}. If they like you back, you'll match and can chat.</p>` : ""}
-      <button class="x-btn${from && from !== "inchat" ? "" : " x-btn--main"}" id="prof-close">${from === "inchat" ? "Back to chat" : "Close"}</button>
+      <button class="x-btn${(from && from !== "inchat" && from !== "plans") || likeOk ? "" : " x-btn--main"}" id="prof-close">${from === "inchat" ? "Back to chat" : "Close"}</button>
     </div>`;
   $("prof-close").onclick = closeProfile;
   if ($("prof-chat")) $("prof-chat").onclick = () => { closeProfile(); openChat(from); };
+  if ($("prof-like")) $("prof-like").onclick = async () => {
+    $("prof-like").disabled = true;
+    const { error: likeErr } = await sb.from("swipes").insert({ swiper_id: S.me.id, target_id: p.id, liked: true });
+    if (likeErr) {
+      $("prof-like").disabled = false;
+      if (String(likeErr.message).includes("DAILY_LIMIT")) return toast("You've used today's free likes.");
+      if (String(likeErr.message).includes("NO_PHOTO")) return toast("Add a profile photo first.");
+      return toast("Couldn't send that like. Try again.");
+    }
+    toast("Like sent");
+    closeProfile();
+    const [a, b] = [S.me.id, p.id].sort();
+    const { data: m } = await sb.from("matches").select("id").eq("user_a", a).eq("user_b", b).maybeSingle();
+    if (m) openMatch(p, m.id);
+  };
 }
 function closeProfile() { $("o-prof").classList.remove("is-on"); }
 $("o-prof").addEventListener("click", (e) => { if (e.target.id === "o-prof") closeProfile(); });
@@ -930,6 +955,11 @@ function routeOpen(o) {
   if (!S.me || !o || !o.open) return false;
   if (o.open === "chat" && /^\d+$/.test(o.m || "")) { openChatById(o.m); return true; }
   if (o.open === "matches") { show("matches"); return true; }
+  if (o.open === "plans") {
+    show("plans");
+    if (/^\d+$/.test(o.p || "")) setTimeout(() => openMeetup(+o.p), 0);
+    return true;
+  }
   if (o.open === "admin" && S.admin) { show("profile"); setTimeout(() => { const q = $("admin-queue") || $("admin"); q.scrollIntoView({ block: "start" }); }, 900); return true; }
   return false;
 }
@@ -941,7 +971,7 @@ async function openChatById(mid) {
 if ("serviceWorker" in navigator) navigator.serviceWorker.addEventListener("message", (e) => {
   if (!e.data || e.data.type !== "mk-open") return;
   const q = new URL(e.data.url, location.origin).searchParams;
-  routeOpen({ open: q.get("open"), m: q.get("m") });
+  routeOpen({ open: q.get("open"), m: q.get("m"), p: q.get("p") });
 });
 
 /* ---------- selfie verification ---------- */
@@ -1027,10 +1057,270 @@ $("p-photo").addEventListener("change", async (e) => {
   try { await uploadPhoto(f); toast("Photo updated"); renderMe(); } catch (x) { toast("Photo not saved: " + x.message); }
 });
 
+/* ---------- Plans: weekly prompt + Kampala meetups ---------- */
+const PLAN_REASONS = ["Fake profile", "Asking for money", "Harassment", "Underage", "Other"];
+let PLAN_CHAT = null;
+let PLAN_MSGS = [];
+function kampalaLocalValue(d) {
+  const parts = new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Kampala", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(d);
+  const g = (t) => (parts.find((p) => p.type === t) || {}).value;
+  return `${g("year")}-${g("month")}-${g("day")}T${g("hour")}:${g("minute")}`;
+}
+function kampalaWhen(iso) {
+  return new Date(iso).toLocaleString("en-GB", { timeZone: "Africa/Kampala", weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+}
+function plansErr(err) {
+  const m = (err && err.message) || "";
+  if (/NOT_VERIFIED/.test(m)) return "Verify your selfie first.";
+  if (/RATE_LIMIT/.test(m)) return "Slow down a little, then try again.";
+  if (/PLAN_FULL/.test(m)) return "This plan is full.";
+  if (/BLOCKED/.test(m)) return "You can't join this plan.";
+  if (/CHAT_CLOSED/.test(m)) return "This group chat is closed.";
+  if (/NO_PROMPT/.test(m)) return "There's no question this week yet.";
+  if (/BAD_TIME/.test(m)) return "Pick a day and time that is still ahead.";
+  if (/HIDDEN/.test(m)) return "This isn't available.";
+  return netMsg(err);
+}
+function verifyPlansGate() {
+  const box = $("plans-verify"); if (!box) return;
+  if (S.me && S.me.verified) { box.innerHTML = ""; return; }
+  box.innerHTML = `<div class="x-panel"><h3>Get verified to join in</h3><p class="x-meta">You can look around Plans now. To answer the weekly question, create or join a meetup, or post in a group chat, verify your selfie first.</p><button class="x-btn x-btn--main" id="plans-go-verify" type="button">Get verified</button></div>`;
+  $("plans-go-verify").onclick = goVerify;
+}
+function stopPlanChat() {
+  if (PLAN_CHAT) { sb.removeChannel(PLAN_CHAT); PLAN_CHAT = null; }
+}
+function closePlan() { $("o-plan").classList.remove("is-on"); stopPlanChat(); }
+$("o-plan").addEventListener("click", (e) => { if (e.target.id === "o-plan") closePlan(); });
+async function loadPlans() {
+  if (!$("plans-prompt")) return;
+  verifyPlansGate();
+  $("plans-prompt").innerHTML = `<p class="x-empty">Loading this week's question…</p>`;
+  $("plans-meetups").innerHTML = `<p class="x-empty">Loading meetups…</p>`;
+  const [pr, ans, meets] = await Promise.all([
+    withTimeout(sb.rpc("plans_current_prompt")),
+    withTimeout(sb.rpc("plans_prompt_answers")),
+    withTimeout(sb.rpc("plans_list_meetups"))
+  ]);
+  if (pr.error || ans.error || meets.error) {
+    const err = pr.error || ans.error || meets.error;
+    $("plans-prompt").innerHTML = retryHtml(netMsg(err) + " Couldn't load Plans.", "plans-retry");
+    $("plans-retry").onclick = loadPlans;
+    $("plans-meetups").innerHTML = "";
+    return;
+  }
+  renderPrompt(pr.data && pr.data[0], ans.data || []);
+  renderMeetups(meets.data || []);
+}
+function renderPrompt(prompt, answers) {
+  if (!prompt) {
+    $("plans-prompt").innerHTML = `<div class="x-empty-card"><span class="x-empty-card__mark" aria-hidden="true">?</span><h3>No question this week yet</h3><p>When the team posts a new question, it will show up here. Check back soon.</p></div>`;
+    return;
+  }
+  const verified = S.me && S.me.verified;
+  const mine = prompt.my_answer || "";
+  $("plans-prompt").innerHTML = `<article class="x-prompt-card">
+      <p class="x-rail-kicker">This week's question</p>
+      <h3>${esc(prompt.question)}</h3>
+      ${verified
+        ? `<label class="x-field"><span>${mine ? "Your answer" : "Your short answer"} <small class="x-meta" id="ans-count">${mine.length}/180</small></span><textarea id="ans-body" maxlength="180" placeholder="Keep it short and friendly">${esc(mine)}</textarea></label>
+           <button class="x-btn x-btn--main" id="ans-save" type="button">${mine ? "Update answer" : "Post answer"}</button>`
+        : `<p class="x-meta">Verify your selfie to post an answer. You can still read what others wrote.</p>`}
+    </article>
+    <h3 class="x-subhead">Answers</h3>
+    <div class="x-stack" id="ans-list">${answers.length ? answers.map((a) => `<button class="x-answer" type="button" data-answer-user="${esc(a.user_id)}" data-answer-id="${a.id}">
+        <span class="x-dot-ava" style="background:${grad(a.user_id)}">${avaInner(a)}</span>
+        <span><b>${esc(a.name)}, ${a.age}</b>${a.verified ? ' <span class="x-badge">✓</span>' : ""}<small class="x-meta">${esc(a.town || "")}</small><div>${esc(a.body)}</div>${a.user_id !== S.uid ? `<small class="x-meta">Tap to view profile</small>` : ""}</span>
+      </button>${a.user_id !== S.uid ? `<button class="x-btn" type="button" data-report-answer="${a.id}" style="min-height:36px">Report answer</button>` : ""}`).join("") : `<div class="x-empty-card"><h3>No answers yet</h3><p>Be the first to answer this week's question.</p></div>`}</div>`;
+  if ($("ans-body")) $("ans-body").oninput = (e) => { $("ans-count").textContent = e.target.value.length + "/180"; };
+  if ($("ans-save")) $("ans-save").onclick = saveAnswer;
+  $("ans-list").onclick = (e) => {
+    const r = e.target.closest("[data-report-answer]");
+    if (r) { reportPlansItem("prompt_answer", +r.dataset.reportAnswer, "this answer"); return; }
+    const b = e.target.closest("[data-answer-user]"); if (!b) return;
+    if (b.dataset.answerUser === S.uid) return;
+    openProfile(b.dataset.answerUser, "plans");
+  };
+}
+async function saveAnswer() {
+  const body = ($("ans-body").value || "").trim();
+  if (!body) return toast("Write a short answer first.");
+  busy($("ans-save"), true, "Saving…");
+  const { error } = await withTimeout(sb.rpc("answer_weekly_prompt", { p_body: body }));
+  busy($("ans-save"), false);
+  if (error) return toast(plansErr(error));
+  toast("Answer posted");
+  loadPlans();
+}
+function renderMeetups(list) {
+  $("plans-meetups").innerHTML = list.length
+    ? list.map((p) => `<button class="x-meetup${p.interest_match ? " is-match" : ""}" type="button" data-plan="${p.id}">
+        <div class="x-meetup-meta">${p.interest_match ? '<span class="x-mini is-shared">Matches your interests</span>' : ""}<span class="x-mini">${esc(p.interest)}</span><span class="x-mini">${p.member_count}/${p.capacity} going</span></div>
+        <h3>${esc(p.title)}</h3>
+        <p class="x-meta">${esc(kampalaWhen(p.starts_at))} · ${esc(p.place)}</p>
+        <p class="x-meta">Hosted by ${esc(p.host_name)}${p.joined ? " · You're in" : ""}</p>
+      </button>`).join("")
+    : `<div class="x-empty-card"><span class="x-empty-card__mark" aria-hidden="true">☰</span><h3>No meetups yet</h3><p>Create a plan for coffee, football, or a walk in a public place in Kampala.</p></div>`;
+}
+$("plans-meetups").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-plan]"); if (b) openMeetup(+b.dataset.plan);
+});
+$("plans-create").onclick = () => openCreatePlan();
+function requireVerifiedPlans() {
+  if (S.me && S.me.verified) return true;
+  toast("Verify your selfie to do that.");
+  goVerify();
+  return false;
+}
+function openCreatePlan() {
+  if (!requireVerifiedPlans()) return;
+  const min = kampalaLocalValue(new Date(Date.now() + 60 * 60 * 1000));
+  $("plan-body").innerHTML = `<h2 id="plan-h">Create a plan</h2>
+    <p class="x-hint">Meet in a public place in Kampala. Don't share a home address.</p>
+    <label class="x-field"><span>Title</span><input class="x-input" id="pl-title" maxlength="80" placeholder="Sunday Rolex and a walk" /></label>
+    <label class="x-field"><span>Interest</span><select id="pl-int">${INTERESTS.map((i) => `<option value="${esc(i)}">${esc(i)}</option>`).join("")}</select></label>
+    <label class="x-field"><span>Day and time (Kampala)</span><input class="x-input" id="pl-when" type="datetime-local" min="${min}" /></label>
+    <label class="x-field"><span>Public place</span><input class="x-input" id="pl-place" maxlength="80" placeholder="Acacia Mall food court" /></label>
+    <label class="x-field"><span>Group size</span><input class="x-input" id="pl-cap" type="number" min="2" max="20" value="6" /></label>
+    <p class="x-err" id="pl-err" role="alert"></p>
+    <button class="x-btn x-btn--main" id="pl-save" type="button">Publish plan</button>
+    <button class="x-btn" id="pl-cancel" type="button">Cancel</button>`;
+  $("o-plan").classList.add("is-on");
+  $("pl-cancel").onclick = closePlan;
+  $("pl-save").onclick = savePlan;
+}
+async function savePlan() {
+  const title = $("pl-title").value.trim(), interest = $("pl-int").value, when = $("pl-when").value, place = $("pl-place").value.trim(), cap = +$("pl-cap").value;
+  let err = "";
+  if (title.length < 3) err = "Add a short title.";
+  else if (!when) err = "Pick a day and time.";
+  else if (place.length < 3) err = "Name a public place in Kampala.";
+  else if (!(cap >= 2 && cap <= 20)) err = "Group size must be between 2 and 20.";
+  $("pl-err").textContent = err; if (err) return;
+  const starts = new Date(when + ":00+03:00").toISOString();
+  busy($("pl-save"), true, "Publishing…");
+  const { data, error } = await withTimeout(sb.rpc("create_meetup", { p_title: title, p_interest: interest, p_starts_at: starts, p_place: place, p_capacity: cap }));
+  busy($("pl-save"), false);
+  if (error) { $("pl-err").textContent = plansErr(error); return; }
+  toast("Plan published");
+  closePlan();
+  loadPlans();
+  if (data) openMeetup(data);
+}
+async function openMeetup(id) {
+  $("plan-body").innerHTML = `<p class="x-empty">Loading plan…</p>`;
+  $("o-plan").classList.add("is-on");
+  const [{ data: rows, error }, att, msgs] = await Promise.all([
+    withTimeout(sb.rpc("meetup_detail", { p_plan_id: id })),
+    withTimeout(sb.rpc("meetup_attendees", { p_plan_id: id })),
+    withTimeout(sb.rpc("meetup_messages", { p_plan_id: id }))
+  ]);
+  const p = rows && rows[0];
+  if (error || !p) { $("plan-body").innerHTML = `<h2 id="plan-h">Plan</h2><p>Couldn't load this plan.</p><button class="x-btn" id="pl-cancel">Close</button>`; $("pl-cancel").onclick = closePlan; return; }
+  const people = att.data || [];
+  PLAN_MSGS = msgs.data || [];
+  const canJoin = !p.joined && p.status === "open" && new Date(p.starts_at) > new Date() && p.member_count < p.capacity;
+  $("plan-body").innerHTML = `<h2 id="plan-h">${esc(p.title)}</h2>
+    <p class="x-meta">${esc(p.interest)} · ${esc(kampalaWhen(p.starts_at))} Kampala · ${esc(p.place)}</p>
+    <p class="x-meta">${p.member_count} of ${p.capacity} going${p.status !== "open" ? " · " + esc(p.status) : ""}</p>
+    <p class="x-hint">Meet in a public place. Tell a friend where you're going, and don't send money.</p>
+    ${!p.joined ? `<p class="x-meta">You'll see who's going after you join.</p>` : ""}
+    <div class="x-stack" id="pl-people">${people.map((u) => `<button class="x-mrow" type="button" data-att="${esc(u.id)}"><span class="x-dot-ava" style="background:${grad(u.id)}">${avaInner(u)}</span><span><b>${esc(u.name)}, ${u.age}</b><small>${u.host ? "Host · " : ""}${esc(u.town || "")}</small></span></button>`).join("")}</div>
+    ${p.joined ? `<div class="x-chat x-plan-chat" id="pl-chat"></div>
+      ${p.chat_open ? `<form class="x-compose" id="pl-compose" style="position:static"><input class="x-input" id="pl-msg" maxlength="1000" placeholder="Message the group" /><button class="x-btn x-btn--main" type="submit">Send</button></form>` : `<p class="x-meta">This group chat is closed.</p>`}` : ""}
+    <p class="x-err" id="pl-err" role="alert"></p>
+    <div class="x-plans-actions">
+      ${canJoin ? `<button class="x-btn x-btn--main" id="pl-join" type="button">Join plan</button>` : ""}
+      ${p.joined && !p.mine ? `<button class="x-btn" id="pl-leave" type="button">Leave</button>` : ""}
+      ${p.mine && p.status === "open" ? `<button class="x-btn x-btn--danger" id="pl-host-cancel" type="button">Cancel plan</button>` : ""}
+      ${!p.mine ? `<button class="x-btn" id="pl-report" type="button">Report plan</button>` : ""}
+      <button class="x-btn" id="pl-cancel" type="button">Close</button>
+    </div>`;
+  $("pl-cancel").onclick = closePlan;
+  $("pl-people").onclick = (e) => {
+    const b = e.target.closest("[data-att]"); if (!b || b.dataset.att === S.uid) return;
+    if (!p.meetup_done && !p.joined) { openProfile(b.dataset.att, "plans"); return; }
+    openProfile(b.dataset.att, "plans");
+  };
+  if ($("pl-join")) $("pl-join").onclick = () => joinMeetup(p);
+  if ($("pl-leave")) $("pl-leave").onclick = () => leaveMeetup(p.id);
+  if ($("pl-host-cancel")) $("pl-host-cancel").onclick = () => cancelMeetup(p.id);
+  if ($("pl-report")) $("pl-report").onclick = () => reportPlansItem("plan", p.id, "this plan");
+  if (p.joined) {
+    renderPlanChat();
+    startPlanChat(p.id);
+    if ($("pl-compose")) $("pl-compose").onsubmit = (e) => { e.preventDefault(); sendPlanMsg(p.id); };
+    if ($("pl-chat")) $("pl-chat").onclick = (e) => {
+      const b = e.target.closest("[data-report-msg]"); if (b) reportPlansItem("plan_message", +b.dataset.reportMsg, "this message");
+    };
+  }
+}
+function renderPlanChat() {
+  const log = $("pl-chat"); if (!log) return;
+  log.innerHTML = PLAN_MSGS.length
+    ? PLAN_MSGS.map((x) => `<div class="x-msg x-msg--${x.sender_id === S.uid ? "me" : "them"}"><small class="x-meta">${esc(x.sender_name || "")}</small><div>${esc(x.body)}</div>${x.sender_id !== S.uid ? `<button class="x-msg-retry" type="button" data-report-msg="${x.id}">Report</button>` : ""}</div>`).join("")
+    : `<p class="x-empty">Say hello to the group.</p>`;
+  log.scrollTop = 1e6;
+}
+function startPlanChat(planId) {
+  stopPlanChat();
+  PLAN_CHAT = sb.channel("plan-" + planId)
+    .on("postgres_changes", { event: "INSERT", schema: "public", table: "plan_messages", filter: "plan_id=eq." + planId }, (ev) => {
+      const msg = ev.new; if (!msg || PLAN_MSGS.some((x) => x.id === msg.id)) return;
+      PLAN_MSGS.push({ id: msg.id, sender_id: msg.sender_id, sender_name: msg.sender_id === S.uid ? S.me.name : "", body: msg.body, created_at: msg.created_at });
+      renderPlanChat();
+    })
+    .subscribe();
+}
+async function sendPlanMsg(planId) {
+  const input = $("pl-msg"); const body = (input.value || "").trim(); if (!body) return;
+  input.value = "";
+  const { error } = await withTimeout(sb.rpc("send_plan_message", { p_plan_id: planId, p_body: body }));
+  if (error) { input.value = body; toast(plansErr(error)); if (/NOT_VERIFIED/.test(error.message || "")) goVerify(); return; }
+  const { data } = await withTimeout(sb.rpc("meetup_messages", { p_plan_id: planId }));
+  PLAN_MSGS = data || PLAN_MSGS;
+  renderPlanChat();
+}
+async function joinMeetup(p) {
+  if (!requireVerifiedPlans()) return;
+  if (!confirm("Join this plan? Meet in a public place, like " + p.place + ".")) return;
+  const { error } = await withTimeout(sb.rpc("join_meetup", { p_plan_id: p.id }));
+  if (error) { $("pl-err").textContent = plansErr(error); return; }
+  toast("You're in");
+  openMeetup(p.id);
+  loadPlans();
+}
+async function leaveMeetup(id) {
+  const { error } = await withTimeout(sb.rpc("leave_meetup", { p_plan_id: id }));
+  if (error) { toast(plansErr(error)); return; }
+  toast("You left the plan");
+  closePlan();
+  loadPlans();
+}
+async function cancelMeetup(id) {
+  if (!confirm("Cancel this plan for everyone?")) return;
+  const { error } = await withTimeout(sb.rpc("cancel_meetup", { p_plan_id: id }));
+  if (error) { toast(plansErr(error)); return; }
+  toast("Plan cancelled");
+  closePlan();
+  loadPlans();
+}
+function reportPlansItem(kind, id, label) {
+  $("menu-body").innerHTML = `<h2 id="menu-h">Why are you reporting ${esc(label)}?</h2><p class="x-meta">Reports are private.</p>${PLAN_REASONS.map((r) => `<button class="x-btn" data-reason="${r}">${r}</button>`).join("")}<p class="x-err" id="rep-err" role="alert"></p><button class="x-btn" id="m-cancel2">Cancel</button>`;
+  $("o-menu").classList.add("is-on");
+  $("m-cancel2").onclick = closeMenu;
+  $("menu-body").querySelectorAll("[data-reason]").forEach((b) => (b.onclick = async () => {
+    const { error } = await withTimeout(sb.rpc("report_plans_item", { p_kind: kind, p_id: id, p_reason: b.dataset.reason }));
+    if (error) { $("rep-err").textContent = "Couldn't send your report. Try again."; return; }
+    $("menu-body").innerHTML = `<h2 id="menu-h">Thanks for telling us</h2><p>We'll review your report.</p><button class="x-btn" id="m-done">Done</button>`;
+    $("m-done").onclick = closeMenu;
+  }));
+}
+
 /* ---------- admin (only visible to users in the admins table; the database checks it too) ---------- */
 async function renderAdmin() {
   $("admin").innerHTML = `<div class="x-panel"><h3>Admin · Reports</h3><p class="x-meta">Loading…</p></div>`;
-  const [{ data: vq }, { data: hid }, { data: ic }, { data: aa }] = await Promise.all([sb.rpc("admin_verifications"), sb.rpc("admin_hidden"), sb.rpc("admin_intent_counts"), sb.rpc("admin_auto_approvals")].map((p) => withTimeout(p)));
+  const [{ data: vq }, { data: hid }, { data: ic }, { data: aa }, { data: pq }, { data: curPrompt }] = await Promise.all([sb.rpc("admin_verifications"), sb.rpc("admin_hidden"), sb.rpc("admin_intent_counts"), sb.rpc("admin_auto_approvals"), sb.rpc("admin_plans_queue"), sb.rpc("plans_current_prompt")].map((p) => withTimeout(p)));
   const queue = vq || [], hidden = hid || [], autos = aa || [];
   const alertsOn = !!(await currentSub());
   const waited = (t) => { const h = Math.floor((Date.now() - new Date(t).getTime()) / 3600000); return h < 1 ? "just now" : h < 24 ? h + " h" : Math.floor(h / 24) + " d"; };
@@ -1065,10 +1355,19 @@ async function renderAdmin() {
   const aHtml = autos.length ? `<div class="x-panel"><h3>Admin · Auto-approved (${autos.length})</h3><p class="x-meta">Approved by the automatic check in the last 30 days. Revoke if the selfie doesn't match.</p>${autos.map((a) => `
     <div class="x-admin-item"><b>${esc(a.name)}, ${a.age} ${a.verified ? "✓" : ""}</b><span class="x-meta">Score ${a.face_score == null ? "–" : Number(a.face_score).toFixed(2)} · ${new Date(a.reviewed_at).toLocaleDateString("en-GB")}</span>
       ${a.verified ? `<button class="x-btn x-btn--danger" data-revoke="${a.id}">Revoke ✓</button>` : ""}</div>`).join("")}</div>` : "";
-  $("admin").innerHTML = iHtml + vHtml + aHtml + hHtml + `<div class="x-panel"><h3>Admin · Reports (${rows.filter((r) => r.status === "open").length} open)</h3>${rows.length ? rows.map((r) => `
+  const promptNow = curPrompt && curPrompt[0];
+  const pHtml = `<div class="x-panel"><h3>Admin · Weekly question</h3>
+      <p class="x-meta">${promptNow ? "This week: " + esc(promptNow.question) : "No question published for this week yet."}</p>
+      <label class="x-field"><span>New question</span><input class="x-input" id="admin-prompt-q" maxlength="160" placeholder="Where's the best rolex in Kampala?" value="${promptNow ? esc(promptNow.question) : ""}" /></label>
+      <button class="x-btn x-btn--main" id="admin-prompt-save" type="button">Publish this week's question</button></div>
+    <div class="x-panel"><h3>Admin · Plans moderation (${(pq || []).length})</h3>${(pq || []).length ? (pq || []).map((item) => `
+      <div class="x-admin-item"><b>${esc(item.kind.replace("_", " "))} · ${esc(item.author_name || "Deleted user")}</b>
+        <span class="x-meta">${esc(item.body)}</span>
+        <button class="x-btn x-btn--danger" data-plans-rm="${esc(item.kind)}" data-plans-id="${item.id}">Remove</button></div>`).join("") : `<p class="x-meta">Nothing to review.</p>`}</div>`;
+  $("admin").innerHTML = pHtml + iHtml + vHtml + aHtml + hHtml + `<div class="x-panel"><h3>Admin · Reports (${rows.filter((r) => r.status === "open").length} open)</h3>${rows.length ? rows.map((r) => `
     <div class="x-admin-item">
       <b>${esc(r.reported_name || "Deleted user")} ${r.reported_verified ? "✓" : ""}</b>
-      <span class="x-meta">${esc(r.reason)} · reported by ${esc(r.reporter_name || "deleted user")} · ${new Date(r.created_at).toLocaleDateString("en-GB")} · ${esc(r.status)}</span>
+      <span class="x-meta">${esc(r.reason)}${r.subject_kind ? " · " + esc(r.subject_kind.replace("_", " ")) : ""} · reported by ${esc(r.reporter_name || "deleted user")} · ${new Date(r.created_at).toLocaleDateString("en-GB")} · ${esc(r.status)}</span>
       <div class="x-row2">
         <button class="x-btn" data-verify="${esc(r.reported_id)}" data-v="${r.reported_verified ? "0" : "1"}">${r.reported_verified ? "Remove ✓" : "Verify ✓"}</button>
         <button class="x-btn" data-close="${r.id}"${r.status === "open" ? "" : " disabled"}>Mark reviewed</button>
@@ -1095,6 +1394,15 @@ async function renderAdmin() {
   $("admin").querySelectorAll("[data-close]").forEach((b) => (b.onclick = async () => {
     const { error: e } = await sb.rpc("admin_set_report_status", { report_id: +b.dataset.close, new_status: "reviewed" });
     toast(e ? e.message : "Marked reviewed"); renderAdmin();
+  }));
+  if ($("admin-prompt-save")) $("admin-prompt-save").onclick = async () => {
+    const q = ($("admin-prompt-q").value || "").trim();
+    const { error: e } = await sb.rpc("admin_publish_prompt", { p_question: q });
+    toast(e ? plansErr(e) : "Question published"); renderAdmin();
+  };
+  $("admin").querySelectorAll("[data-plans-rm]").forEach((b) => (b.onclick = async () => {
+    const { error: e } = await sb.rpc("admin_remove_plans_item", { p_kind: b.dataset.plansRm, p_id: +b.dataset.plansId });
+    toast(e ? e.message : "Removed"); renderAdmin();
   }));
 }
 
