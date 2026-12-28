@@ -95,12 +95,34 @@
           if (v === "profile") renderMe();
           syncRail();
           window.scrollTo(0, 0);
+          if (window.MK_NAV) window.MK_NAV.afterShow(v);
         }
         document.addEventListener("click", (e) => {
           const t = e.target.closest("[data-view],[data-tab]");
           if (!t) return;
+          if (t.classList.contains("x-back") && $("v-chat").classList.contains("is-on") && window.MK_NAV) {
+            window.MK_NAV.requestCloseChat();
+            return;
+          }
           show(t.dataset.view || t.dataset.tab);
         });
+        const OVERLAY_IDS = ["o-safety", "o-del", "o-pay", "o-menu", "o-plan", "o-prof", "o-match"];
+        function overlayOn(id) {
+          $(id).classList.add("is-on");
+          if (window.MK_NAV) window.MK_NAV.overlayOpened(id);
+        }
+        function overlayOff(id, opts) {
+          const el = $(id);
+          if (!el || !el.classList.contains("is-on")) return;
+          el.classList.remove("is-on");
+          if (opts && opts.keepHistory) return;
+          if (window.MK_NAV && !window.MK_NAV.popping()) window.MK_NAV.overlayClosed(id);
+        }
+        function topOverlay() {
+          return OVERLAY_IDS.find((id) => $(id) && $(id).classList.contains("is-on")) || null;
+        }
+        function closeProfile() { overlayOff("o-prof"); }
+        function closePlan() { overlayOff("o-plan"); }
 
         /* Google sign-in (faked in the demo: no account, nothing leaves the page) */
         $("google-btn").onclick = () => {
@@ -252,11 +274,11 @@
         function openMatch(p) {
           $("match-pair").innerHTML = `<div class="x-dot-ava" style="background:${grad(0)}">${S.photo ? `<img src="${S.photo}" alt="" />` : initials(S.user.name)}</div><div class="x-dot-ava" style="background:${grad(p.id)}">${initials(p.name)}</div>`;
           $("match-text").textContent = `You and ${p.name} like each other.`;
-          $("o-match").classList.add("is-on");
-          $("match-msg").onclick = () => { $("o-match").classList.remove("is-on"); openChat(p.id); };
+          overlayOn("o-match");
+          $("match-msg").onclick = () => { overlayOff("o-match", { keepHistory: true }); openChat(p.id); };
           $("match-msg").focus();
         }
-        $("match-keep").onclick = () => $("o-match").classList.remove("is-on");
+        $("match-keep").onclick = () => overlayOff("o-match");
 
         /* Matches & chat */
         function renderMatches() {
@@ -378,11 +400,11 @@
               <div class="x-tags">${interestTagsHtml(p.ints, S.user && S.user.ints)}</div>
               <button class="x-btn x-btn--main" id="prof-close">Back to chat</button>
             </div>`;
-          $("o-prof").classList.add("is-on");
-          $("prof-close").onclick = () => $("o-prof").classList.remove("is-on");
+          overlayOn("o-prof");
+          $("prof-close").onclick = closeProfile;
         }
         if ($("chat-who")) $("chat-who").onclick = openDemoProfile;
-        $("o-prof").addEventListener("click", (e) => { if (e.target.id === "o-prof") $("o-prof").classList.remove("is-on"); });
+        $("o-prof").addEventListener("click", (e) => { if (e.target.id === "o-prof") closeProfile(); });
         if ($("chat-starters")) $("chat-starters").addEventListener("click", (e) => {
           const b = e.target.closest("[data-starter]"); if (!b) return;
           $("msg").value = b.dataset.starter;
@@ -404,11 +426,11 @@
           }, 1500);
         };
         const REASONS = ["Fake profile", "Asking for money", "Harassment", "Underage"];
-        function closeMenu() { $("o-menu").classList.remove("is-on"); }
+        function closeMenu() { overlayOff("o-menu"); }
         $("chat-menu").onclick = () => {
           const name = findMatch(S.chat).p.name;
           $("menu-body").innerHTML = `<h2 id="menu-h">${name}</h2><button class="x-btn" id="m-report">Report ${name}</button><button class="x-btn" id="m-block">Block ${name}</button><button class="x-btn" id="m-cancel">Cancel</button>`;
-          $("o-menu").classList.add("is-on");
+          overlayOn("o-menu");
           $("m-cancel").onclick = closeMenu;
           $("m-block").onclick = () => block(name);
           $("m-report").onclick = () => {
@@ -421,7 +443,7 @@
             }));
           };
         };
-        function block(name) { S.blocked.add(S.chat); S.chat = null; closeMenu(); $("typing").textContent = ""; toast(name + " is blocked"); show("matches"); }
+        function block(name) { S.blocked.add(S.chat); S.chat = null; overlayOff("o-menu", { keepHistory: true }); $("typing").textContent = ""; toast(name + " is blocked"); show("matches"); }
 
         /* Plans (demo) */
         const DEMO_PROMPT = { q: "Where's the best rolex in Kampala?", answers: [
@@ -456,8 +478,9 @@
               <div class="x-stack"><div class="x-mrow"><span class="x-dot-ava" style="background:${grad(host.id)}">${initials(host.name)}</span><span><b>${esc(host.name)}, ${host.age}</b><small>Host · ${esc(host.town)}</small></span></div></div>
               <button class="x-btn x-btn--main" id="pl-join" type="button">Join plan</button>
               <button class="x-btn" id="pl-cancel" type="button">Close</button>`;
-            $("o-plan").classList.add("is-on");
-            $("pl-cancel").onclick = () => $("o-plan").classList.remove("is-on");
+            overlayOn("o-plan");
+            $("pl-cancel").onclick = closePlan;
+            $("o-plan").onclick = (ev) => { if (ev.target.id === "o-plan") closePlan(); };
             $("pl-join").onclick = () => toast("Demo: joining a plan works on the live app");
           };
           $("plans-create").onclick = () => toast("Demo: creating a plan works on the live app");
@@ -492,11 +515,11 @@
         function pay(method) {
           const amt = S.plan === "week" ? "UGX 15,000" : "UGX 40,000";
           $("pay-body").innerHTML = `<h2 id="pay-h">Approve on your phone</h2><div class="x-spin" aria-hidden="true"></div><p>Enter your ${method} PIN on your phone to approve <b>${amt}</b>.</p>`;
-          $("o-pay").classList.add("is-on");
+          overlayOn("o-pay");
           setTimeout(() => {
             S.gold = true;
             $("pay-body").innerHTML = `<span class="x-badge" style="align-self:center">★ Gold</span><h2 id="pay-h">Welcome to Gold</h2><p>Paid ${amt} with ${method}. Unlimited likes are on.</p><button class="x-btn x-btn--gold" id="pay-ok">See who liked you</button>`;
-            $("pay-ok").onclick = () => { $("o-pay").classList.remove("is-on"); renderGold(); };
+            $("pay-ok").onclick = () => { overlayOff("o-pay"); renderGold(); };
             $("pay-ok").focus();
           }, 2000);
         }
@@ -534,10 +557,10 @@
             toast("Interests saved");
           };
         }
-        $("del-acct").onclick = () => { $("del-confirm").value = ""; $("del-go").disabled = true; $("o-del").classList.add("is-on"); };
-        $("del-cancel").onclick = () => $("o-del").classList.remove("is-on");
+        $("del-acct").onclick = () => { $("del-confirm").value = ""; $("del-go").disabled = true; overlayOn("o-del"); };
+        $("del-cancel").onclick = () => overlayOff("o-del");
         $("del-confirm").oninput = () => { $("del-go").disabled = $("del-confirm").value.trim().toUpperCase() !== "DELETE"; };
-        $("del-go").onclick = () => { $("o-del").classList.remove("is-on"); toast("Demo: account deletion only works on the live app"); };
+        $("del-go").onclick = () => { overlayOff("o-del"); toast("Demo: account deletion only works on the live app"); };
         function demoLeave() {
           S.chat = null;
           if ($("rail")) $("rail").hidden = true;
@@ -556,6 +579,29 @@
         ["switch-acct", "switch-acct-nav"].forEach((id) => { if ($(id)) $(id).onclick = demoSwitchAccount; });
 
         document.addEventListener("keydown", (e) => {
-          if (e.key === "Escape") document.querySelectorAll(".x-overlay.is-on").forEach((o) => o.id !== "o-pay" && o.classList.remove("is-on"));
+          if (e.key !== "Escape") return;
+          document.querySelectorAll(".x-overlay.is-on").forEach((o) => {
+            if (o.id === "o-pay" || o.id === "o-safety") return;
+            if (o.id === "o-prof") closeProfile();
+            else if (o.id === "o-plan") closePlan();
+            else if (o.id === "o-menu") closeMenu();
+            else overlayOff(o.id);
+          });
         });
+        if (window.MK_NAV) {
+          window.MK_NAV.bind({
+            isChat: () => $("v-chat").classList.contains("is-on"),
+            chatKey: () => (S.chat != null ? String(S.chat) : null),
+            closeChat: () => show("matches"),
+            prepareMatches: () => renderMatches(),
+            reopenChat: (key) => { if (key) openChat(+key); },
+            topOverlay,
+            closeOverlay: (id) => {
+              if (id === "o-prof") closeProfile();
+              else if (id === "o-plan") closePlan();
+              else if (id === "o-menu") closeMenu();
+              else overlayOff(id);
+            }
+          });
+        }
       })();

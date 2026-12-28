@@ -621,6 +621,38 @@
         html.mk-boot .x-spin { animation: none; border-top-color: var(--x-red); }
         .x-boot__slow { transition: none; }
       }
+      /* Edge swipe closes the phone chat; the matches list sits underneath while the chat follows the finger */
+      body.is-in-chat { overscroll-behavior-x: none; }
+      body.is-chat-swipe #v-matches {
+        display: flex;
+        position: fixed;
+        inset: 0;
+        z-index: 1;
+        width: 100%;
+        max-width: 430px;
+        margin: 0 auto;
+        background: var(--fill-primary-on);
+        overflow: auto;
+        box-sizing: border-box;
+      }
+      body.is-chat-swipe #v-chat.is-on {
+        position: fixed;
+        inset: 0;
+        z-index: 3;
+        width: 100%;
+        max-width: 430px;
+        margin: 0 auto;
+        background: var(--fill-primary-on);
+        box-shadow: -16px 0 32px rgb(0 0 0 / 0.2);
+        will-change: transform;
+      }
+      body.is-chat-swipe.is-in-chat .x-tabs {
+        display: grid !important;
+        z-index: 2;
+      }
+      @media (prefers-reduced-motion: reduce) {
+        body.is-chat-swipe #v-chat.is-on { transition: none !important; box-shadow: none; }
+      }
       @media (min-width: 900px) {
         html.mk-boot .page { max-width: 1200px; }
         html.mk-boot .x-app { display: flex; max-width: 430px; background: transparent; border-inline: 0; }
@@ -1030,6 +1062,7 @@
     <script src="hark.js"></script>
     <script src="towns-data.js"></script>
     <script src="towns.js"></script>
+    <script src="nav-back.js"></script>
     <script src="boot.js"></script>
   <!-- Cloudflare Pages Analytics --><script defer src='https://static.cloudflareinsights.com/beacon.min.js' data-cf-beacon='{"token": "bf69a30563dc408582928646e0869fc2"}'></script><!-- Cloudflare Pages Analytics --></body>
 </html>

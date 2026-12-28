@@ -143,12 +143,32 @@ function show(v) {
   syncRail();
   window.scrollTo(0, 0);
   finishBoot();
+  if (window.MK_NAV) window.MK_NAV.afterShow(v);
 }
 document.addEventListener("click", (e) => {
   const t = e.target.closest("[data-view],[data-tab]");
   if (!t) return;
+  if (t.classList.contains("x-back") && isOn("chat") && window.MK_NAV) {
+    window.MK_NAV.requestCloseChat();
+    return;
+  }
   show(t.dataset.view || t.dataset.tab);
 });
+const OVERLAY_IDS = ["o-safety", "o-del", "o-pay", "o-menu", "o-plan", "o-prof", "o-match"];
+function overlayOn(id) {
+  $(id).classList.add("is-on");
+  if (window.MK_NAV) window.MK_NAV.overlayOpened(id);
+}
+function overlayOff(id, opts) {
+  const el = $(id);
+  if (!el || !el.classList.contains("is-on")) return;
+  el.classList.remove("is-on");
+  if (opts && opts.keepHistory) return;
+  if (window.MK_NAV && !window.MK_NAV.popping()) window.MK_NAV.overlayClosed(id);
+}
+function topOverlay() {
+  return OVERLAY_IDS.find((id) => $(id) && $(id).classList.contains("is-on")) || null;
+}
 
 /* ---------- Google sign-in ---------- */
 let switchingAccount = false;
@@ -174,7 +194,9 @@ $("google-btn").onclick = async () => {
   if (msg) $("auth-err").textContent = "Sign-in didn't finish: " + msg.replace(/\+/g, " ");
 })();
 function cleanUrl() {
-  if (location.search || location.hash) history.replaceState(null, "", location.pathname);
+  // Keep history.state so chat/back handling survives the post-login URL cleanup.
+  // Never called while Google/Supabase still need ?code= or the hash tokens.
+  if (location.search || location.hash) history.replaceState(history.state, "", location.pathname);
 }
 
 let signedInAs = null;
@@ -492,11 +514,11 @@ async function swipe(p, liked) {
 function openMatch(p, matchId) {
   $("match-pair").innerHTML = `<div class="x-dot-ava" style="background:${grad(S.me.id)}">${avaInner(S.me)}</div><div class="x-dot-ava" style="background:${grad(p.id)}">${avaInner(p)}</div>`;
   $("match-text").textContent = `You and ${p.name} like each other.`;
-  $("o-match").classList.add("is-on");
-  $("match-msg").onclick = () => { $("o-match").classList.remove("is-on"); openChat({ match_id: matchId, other_id: p.id, name: p.name }); };
+  overlayOn("o-match");
+  $("match-msg").onclick = () => { overlayOff("o-match", { keepHistory: true }); openChat({ match_id: matchId, other_id: p.id, name: p.name }); };
   $("match-msg").focus();
 }
-$("match-keep").onclick = () => $("o-match").classList.remove("is-on");
+$("match-keep").onclick = () => overlayOff("o-match");
 
 /* ---------- matches & chat ---------- */
 async function loadMatches() {
@@ -765,10 +787,10 @@ async function goVerify() {
 // One-time safety tips before the first chat
 function maybeSafety() {
   try { if (localStorage.getItem("mk-safety-ok")) return; } catch (_) {}
-  $("o-safety").classList.add("is-on");
+  overlayOn("o-safety");
   $("safety-ok").focus();
 }
-$("safety-ok").onclick = () => { try { localStorage.setItem("mk-safety-ok", "1"); } catch (_) {} $("o-safety").classList.remove("is-on"); };
+$("safety-ok").onclick = () => { try { localStorage.setItem("mk-safety-ok", "1"); } catch (_) {} overlayOff("o-safety"); };
 $("chat-who").onclick = () => S.chat && openProfile(S.chat.other_id, "inchat");
 if ($("chat-starters")) $("chat-starters").addEventListener("click", (e) => {
   const b = e.target.closest("[data-starter]"); if (!b) return;
@@ -778,7 +800,7 @@ if ($("chat-starters")) $("chat-starters").addEventListener("click", (e) => {
 // from = "inchat" (opened from a chat), "plans" (opened from Plans), a match object (show "Message"), or null (a like still waiting)
 async function openProfile(pid, from) {
   $("prof-body").innerHTML = `<p class="x-empty" style="padding:24px">Loading…</p>`;
-  $("o-prof").classList.add("is-on");
+  overlayOn("o-prof");
   const rpc = from === "plans" ? "plans_profile" : "match_profile";
   const { data, error } = await sb.rpc(rpc, { pid });
   const p = data && data[0];
@@ -802,7 +824,7 @@ async function openProfile(pid, from) {
       <button class="x-btn${(from && from !== "inchat" && from !== "plans") || likeOk ? "" : " x-btn--main"}" id="prof-close">${from === "inchat" ? "Back to chat" : "Close"}</button>
     </div>`;
   $("prof-close").onclick = closeProfile;
-  if ($("prof-chat")) $("prof-chat").onclick = () => { closeProfile(); openChat(from); };
+  if ($("prof-chat")) $("prof-chat").onclick = () => { overlayOff("o-prof", { keepHistory: true }); openChat(from); };
   if ($("prof-like")) $("prof-like").onclick = async () => {
     $("prof-like").disabled = true;
     const { error: likeErr } = await sb.from("swipes").insert({ swiper_id: S.me.id, target_id: p.id, liked: true });
@@ -813,13 +835,13 @@ async function openProfile(pid, from) {
       return toast("Couldn't send that like. Try again.");
     }
     toast("Like sent");
-    closeProfile();
+    overlayOff("o-prof", { keepHistory: true });
     const [a, b] = [S.me.id, p.id].sort();
     const { data: m } = await sb.from("matches").select("id").eq("user_a", a).eq("user_b", b).maybeSingle();
     if (m) openMatch(p, m.id);
   };
 }
-function closeProfile() { $("o-prof").classList.remove("is-on"); }
+function closeProfile() { overlayOff("o-prof"); }
 $("o-prof").addEventListener("click", (e) => { if (e.target.id === "o-prof") closeProfile(); });
 function stopChat() { if (S.chatSub) { sb.removeChannel(S.chatSub); S.chatSub = null; } }
 function renderChat() {
@@ -876,11 +898,11 @@ async function sendMsg(body, tmp) {
   renderChat();
 }
 const REASONS = ["Fake profile", "Asking for money", "Harassment", "Underage", "Other"];
-function closeMenu() { $("o-menu").classList.remove("is-on"); }
+function closeMenu() { overlayOff("o-menu"); }
 $("chat-menu").onclick = () => {
   const name = esc(S.chat.name);
   $("menu-body").innerHTML = `<h2 id="menu-h">${name}</h2><button class="x-btn" id="m-unmatch">Unmatch ${name}</button><button class="x-btn" id="m-report">Report ${name}</button><button class="x-btn" id="m-block">Block ${name}</button><p class="x-err" id="rep-err" role="alert"></p><button class="x-btn" id="m-cancel">Cancel</button>`;
-  $("o-menu").classList.add("is-on");
+  overlayOn("o-menu");
   $("m-cancel").onclick = closeMenu;
   $("m-block").onclick = block;
   $("m-unmatch").onclick = () => {
@@ -894,7 +916,7 @@ $("chat-menu").onclick = () => {
       if (error && !/NOT_A_MATCH/.test(error.message || "")) { $("um-err").textContent = "Couldn't unmatch. " + netMsg(error) + " Try again."; return; }
       S.matches = S.matches.filter((x) => String(x.match_id) !== String(chat.match_id));
       updateBadge();
-      S.chat = null; closeMenu(); toast("You unmatched " + chat.name); show("matches");
+      S.chat = null; overlayOff("o-menu", { keepHistory: true }); toast("You unmatched " + chat.name); show("matches");
     };
   };
   $("m-report").onclick = () => {
@@ -928,7 +950,7 @@ async function block() {
     if (errEl) errEl.textContent = msg; else toast(msg);
     return;
   }
-  S.chat = null; closeMenu(); toast(name + " is blocked"); show("matches");
+  S.chat = null; overlayOff("o-menu", { keepHistory: true }); toast(name + " is blocked"); show("matches");
 }
 
 /* ---------- Gold ---------- */
@@ -955,8 +977,8 @@ async function renderGold() {
 function pay(method) {
   // Payments go live once the Mobile Money processor is connected (server-side Edge Function + webhook).
   $("pay-body").innerHTML = `<h2 id="pay-h">Gold is coming soon</h2><p>${esc(method)} payments open shortly. We'll let you know as soon as Gold is live.</p><button class="x-btn x-btn--main" id="pay-ok">OK</button>`;
-  $("o-pay").classList.add("is-on");
-  $("pay-ok").onclick = () => $("o-pay").classList.remove("is-on");
+  overlayOn("o-pay");
+  $("pay-ok").onclick = () => overlayOff("o-pay");
 }
 
 /* ---------- profile ---------- */
@@ -1255,7 +1277,7 @@ function verifyPlansGate() {
 function stopPlanChat() {
   if (PLAN_CHAT) { sb.removeChannel(PLAN_CHAT); PLAN_CHAT = null; }
 }
-function closePlan() { $("o-plan").classList.remove("is-on"); stopPlanChat(); }
+function closePlan() { overlayOff("o-plan"); stopPlanChat(); }
 $("o-plan").addEventListener("click", (e) => { if (e.target.id === "o-plan") closePlan(); });
 async function loadPlans() {
   if (!$("plans-prompt")) return;
@@ -1350,7 +1372,7 @@ function openCreatePlan() {
     <p class="x-err" id="pl-err" role="alert"></p>
     <button class="x-btn x-btn--main" id="pl-save" type="button">Publish plan</button>
     <button class="x-btn" id="pl-cancel" type="button">Cancel</button>`;
-  $("o-plan").classList.add("is-on");
+  overlayOn("o-plan");
   $("pl-cancel").onclick = closePlan;
   $("pl-save").onclick = savePlan;
 }
@@ -1368,13 +1390,14 @@ async function savePlan() {
   busy($("pl-save"), false);
   if (error) { $("pl-err").textContent = plansErr(error); return; }
   toast("Plan published");
-  closePlan();
+  overlayOff("o-plan", { keepHistory: true });
+  stopPlanChat();
   loadPlans();
   if (data) openMeetup(data);
 }
 async function openMeetup(id) {
   $("plan-body").innerHTML = `<p class="x-empty">Loading plan…</p>`;
-  $("o-plan").classList.add("is-on");
+  overlayOn("o-plan");
   const [{ data: rows, error }, att, msgs] = await Promise.all([
     withTimeout(sb.rpc("meetup_detail", { p_plan_id: id })),
     withTimeout(sb.rpc("meetup_attendees", { p_plan_id: id })),
@@ -1472,7 +1495,7 @@ async function cancelMeetup(id) {
 }
 function reportPlansItem(kind, id, label) {
   $("menu-body").innerHTML = `<h2 id="menu-h">Why are you reporting ${esc(label)}?</h2><p class="x-meta">Reports are private.</p>${PLAN_REASONS.map((r) => `<button class="x-btn" data-reason="${r}">${r}</button>`).join("")}<p class="x-err" id="rep-err" role="alert"></p><button class="x-btn" id="m-cancel2">Cancel</button>`;
-  $("o-menu").classList.add("is-on");
+  overlayOn("o-menu");
   $("m-cancel2").onclick = closeMenu;
   $("menu-body").querySelectorAll("[data-reason]").forEach((b) => (b.onclick = async () => {
     const { error } = await withTimeout(sb.rpc("report_plans_item", { p_kind: kind, p_id: id, p_reason: b.dataset.reason }));
@@ -1680,8 +1703,8 @@ window.addEventListener("pageshow", (event) => {
 /* ---------- delete my account ---------- */
 // Removes the user's own files first (Storage API), then deletes the auth user;
 // every table cascades from it. See delete_my_account() in schema.sql.
-$("del-acct").onclick = () => { $("del-confirm").value = ""; $("del-err").textContent = ""; $("del-go").disabled = true; $("o-del").classList.add("is-on"); $("del-confirm").focus(); };
-$("del-cancel").onclick = () => $("o-del").classList.remove("is-on");
+$("del-acct").onclick = () => { $("del-confirm").value = ""; $("del-err").textContent = ""; $("del-go").disabled = true; overlayOn("o-del"); $("del-confirm").focus(); };
+$("del-cancel").onclick = () => overlayOff("o-del");
 $("del-confirm").oninput = () => { $("del-go").disabled = $("del-confirm").value.trim().toUpperCase() !== "DELETE"; };
 async function removeMyFiles(bucket) {
   const listed = await sb.storage.from(bucket).list(S.uid, { limit: 100 });
@@ -1712,7 +1735,7 @@ $("del-go").onclick = async () => {
     if (error) throw error;
     if (sub) sub.unsubscribe().catch(() => {});   // the saved alert address went with the account
     await sb.auth.signOut().catch(() => {});
-    $("o-del").classList.remove("is-on");
+    overlayOff("o-del", { keepHistory: true });
     resetState(); show("welcome"); toast("Your account has been deleted");
   } catch (e) {
     $("del-err").textContent = "Couldn't delete your account. Check your connection and try again.";
@@ -1723,9 +1746,30 @@ document.addEventListener("keydown", (e) => {
   if (e.key !== "Escape") return;
   document.querySelectorAll(".x-overlay.is-on").forEach((o) => {
     if (o.id === "o-safety") return; // must tap "Got it" so the acknowledgement is recorded
-    o.classList.remove("is-on");
+    if (o.id === "o-prof") closeProfile();
+    else if (o.id === "o-plan") closePlan();
+    else if (o.id === "o-menu") closeMenu();
+    else overlayOff(o.id);
   });
 });
+
+if (window.MK_NAV) {
+  window.MK_NAV.bind({
+    isChat: () => isOn("chat"),
+    chatKey: () => (S.chat && S.chat.match_id != null ? String(S.chat.match_id) : null),
+    closeChat: () => show("matches"),
+    prepareMatches: () => { if (S.me) loadMatches(); },
+    reopenChat: (key) => { if (S.me && key) openChatById(key); },
+    topOverlay,
+    closeOverlay: (id) => {
+      if (id === "o-safety") return;
+      if (id === "o-prof") closeProfile();
+      else if (id === "o-plan") closePlan();
+      else if (id === "o-menu") closeMenu();
+      else overlayOff(id);
+    }
+  });
+}
 
 /* ---------- resume an existing session ---------- */
 // Belt and braces for older supabase-js builds that don't emit INITIAL_SESSION.
