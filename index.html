@@ -517,11 +517,19 @@
       :root[data-mode="midnight"] .x-rail-card,
       :root[data-mode="midnight"] .x-empty-card,
       :root[data-mode="midnight"] .x-prompt-card,
-      :root[data-mode="midnight"] .x-meetup {
+      :root[data-mode="midnight"] .x-meetup,
+      :root[data-mode="midnight"] .x-photo-card {
         border-color: var(--x-card-line);
       }
       :root[data-mode="midnight"] .x-msg--them { background: #1a1a1a; border-color: #4a4a50; color: var(--text-primary); }
       :root[data-mode="midnight"] .x-btn--main { color: #fff8ec; }
+      .x-photo-card { position: relative; }
+      .x-photo-card .x-btn { display: flex; align-items: center; justify-content: center; cursor: pointer; box-sizing: border-box; }
+      .x-photo-card:focus-within .x-btn { outline: 2px solid var(--fill-primary); outline-offset: 3px; }
+      .x-file-hidden {
+        position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden;
+        clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
+      }
       @media (min-width: 900px) {
         .x-appear-modes { grid-template-columns: repeat(4, minmax(0, 1fr)); }
         .x-appear-accents { grid-template-columns: repeat(3, minmax(0, 1fr)); }
@@ -806,7 +814,11 @@
               </div>
             </div>
           </div>
-          <div class="x-field"><span>Change photo <small class="x-meta">JPG, PNG, WebP or iPhone photo, up to 15 MB</small></span><input type="file" id="p-photo" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.jpg,.jpeg,.png,.webp,.heic,.heif" /></div>
+          <div class="x-panel x-photo-card">
+            <h3>Profile photo</h3>
+            <label class="x-btn" for="p-photo">Change photo</label>
+            <input class="x-file-hidden" type="file" id="p-photo" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.jpg,.jpeg,.png,.webp,.heic,.heif" />
+          </div>
           <div id="admin" hidden></div>
           <div class="x-panel">
             <h3>Stay safe</h3>
