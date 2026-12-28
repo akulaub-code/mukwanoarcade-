@@ -168,6 +168,11 @@ async function afterSignIn(user) {
   const { data: prof, error } = await withTimeout(sb.from("profiles").select("*").eq("id", user.id).maybeSingle());
   if (error) {
     signedInAs = null;
+    const slow = /TIMEOUT|NETWORK|fetch|Failed to fetch/i.test(error.message || "");
+    if (slow && window.MK_BOOT && window.MK_BOOT.pending) {
+      window.MK_BOOT.fail("Couldn't load your profile. Check your connection.");
+      return;
+    }
     $("auth-err").textContent = "Couldn't load your profile. " + error.message;
     show("welcome");
     return;
