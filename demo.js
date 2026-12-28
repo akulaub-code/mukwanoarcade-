@@ -425,7 +425,22 @@
         $("del-cancel").onclick = () => $("o-del").classList.remove("is-on");
         $("del-confirm").oninput = () => { $("del-go").disabled = $("del-confirm").value.trim().toUpperCase() !== "DELETE"; };
         $("del-go").onclick = () => { $("o-del").classList.remove("is-on"); toast("Demo: account deletion only works on the live app"); };
-        $("logout").onclick = () => { S.chat = null; if ($("rail")) $("rail").hidden = true; toast("Signed out (demo keeps your profile until you reload)"); show("welcome"); };
+        function demoLeave() {
+          S.chat = null;
+          if ($("rail")) $("rail").hidden = true;
+          show("welcome");
+        }
+        function demoSignOut() {
+          demoLeave();
+          toast("Signed out (demo keeps your profile until you reload)");
+        }
+        function demoSwitchAccount() {
+          demoLeave();
+          toast("Demo: pretending to switch Google accounts…");
+          $("google-btn").click();
+        }
+        ["logout", "logout-nav"].forEach((id) => { if ($(id)) $(id).onclick = demoSignOut; });
+        ["switch-acct", "switch-acct-nav"].forEach((id) => { if ($(id)) $(id).onclick = demoSwitchAccount; });
 
         document.addEventListener("keydown", (e) => {
           if (e.key === "Escape") document.querySelectorAll(".x-overlay.is-on").forEach((o) => o.id !== "o-pay" && o.classList.remove("is-on"));
