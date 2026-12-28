@@ -140,10 +140,18 @@ document.addEventListener("click", (e) => {
 });
 
 /* ---------- Google sign-in ---------- */
+let switchingAccount = false;
+function startGoogleSignIn(opts) {
+  const queryParams = opts && opts.chooseAccount ? { prompt: "select_account" } : undefined;
+  return sb.auth.signInWithOAuth({
+    provider: "google",
+    options: queryParams ? { redirectTo: HOME, queryParams } : { redirectTo: HOME }
+  });
+}
 $("google-btn").onclick = async () => {
   $("auth-err").textContent = "";
   busy($("google-btn"), true, "Opening Google…");
-  const { error } = await sb.auth.signInWithOAuth({ provider: "google", options: { redirectTo: HOME } });
+  const { error } = await startGoogleSignIn();
   if (error) { busy($("google-btn"), false); $("auth-err").textContent = error.message; }
   // on success the browser leaves for Google and comes back to HOME
 };
@@ -166,6 +174,7 @@ async function afterSignIn(user) {
   S.email = user.email || "";
   cleanUrl();
   const { data: prof, error } = await withTimeout(sb.from("profiles").select("*").eq("id", user.id).maybeSingle());
+  if (signedInAs !== user.id) return;
   if (error) {
     signedInAs = null;
     const slow = /TIMEOUT|NETWORK|fetch|Failed to fetch/i.test(error.message || "");
@@ -185,6 +194,7 @@ async function afterSignIn(user) {
   }
   S.me = prof;
   await Promise.all([withTimeout(refreshGold(), 8000), withTimeout(refreshAdmin(), 8000)]);
+  if (signedInAs !== user.id) return;
   toast("Welcome, " + prof.name);
   signedInExtras();
   syncRail();
@@ -212,7 +222,12 @@ function resetState() {
 sb.auth.onAuthStateChange((event, session) => {
   if ((event === "INITIAL_SESSION" || event === "SIGNED_IN") && session) setTimeout(() => afterSignIn(session.user), 0);
   if (event === "INITIAL_SESSION" && !session) finishBoot();
-  if (event === "SIGNED_OUT") { resetState(); show("welcome"); }
+  if (event === "SIGNED_OUT") {
+    resetState();
+    // Switch account signs out, then leaves for Google. Keep the boot screen up so the landing page does not flash.
+    if (switchingAccount) return;
+    show("welcome");
+  }
 });
 async function refreshAdmin() {
   const { data } = await sb.rpc("am_i_admin");
@@ -1422,13 +1437,56 @@ async function renderAdmin() {
   }));
 }
 
-$("logout").onclick = async () => {
-  busy($("logout"), true, "Signing out…");
+function holdBoot(msg) {
+  const root = document.documentElement;
+  root.classList.add("mk-boot");
+  root.classList.remove("mk-boot-fail", "mk-boot-slow");
+  if (window.MK_BOOT) {
+    window.MK_BOOT.pending = true;
+    window.MK_BOOT.doneCalled = false;
+  }
+  const boot = $("v-boot");
+  if (boot) boot.setAttribute("aria-busy", "true");
+  const visible = $("boot-msg");
+  const status = $("boot-status");
+  if (visible) visible.textContent = msg;
+  if (status) status.textContent = msg;
+}
+function failSwitch(message) {
+  switchingAccount = false;
+  finishBoot();
+  show("welcome");
+  $("auth-err").textContent = message;
+}
+async function endSession() {
   await withTimeout(dropAlerts(), 6000);
-  await sb.auth.signOut();          // fires SIGNED_OUT, which resets state and shows the welcome screen
-  busy($("logout"), false);
-  resetState(); show("welcome"); toast("Signed out");
-};
+  await sb.auth.signOut();          // fires SIGNED_OUT, which resets state
+  resetState();
+}
+async function signOutNow(btn) {
+  switchingAccount = false;
+  busy(btn, true, "Signing out…");
+  await endSession();
+  busy(btn, false);
+  show("welcome");
+  toast("Signed out");
+}
+async function switchAccountNow(btn) {
+  switchingAccount = true;
+  busy(btn, true, "Switching…");
+  holdBoot("Opening Google to switch accounts…");
+  try {
+    await endSession();
+    const { error } = await startGoogleSignIn({ chooseAccount: true });
+    if (error) throw error;
+    // on success the browser leaves for Google's account chooser
+  } catch (e) {
+    failSwitch("Couldn't start switching accounts. Continue with Google and pick a different account.");
+    busy(btn, false);
+  }
+}
+["logout", "logout-nav"].forEach((id) => { if ($(id)) $(id).onclick = () => signOutNow($(id)); });
+["switch-acct", "switch-acct-nav"].forEach((id) => { if ($(id)) $(id).onclick = () => switchAccountNow($(id)); });
 
 /* ---------- delete my account ---------- */
 // Removes the user's own files first (Storage API), then deletes the auth user;

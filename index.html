@@ -247,6 +247,8 @@
       .x-btn--danger:disabled { opacity: .45; }
       .x-legal a { color: inherit; text-decoration: underline; }
       #del-acct { margin-top: 8px; }
+      .x-acct-actions { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
+      .x-tabs-acct { display: none; }
       .x-note { text-align: center; color: var(--text-secondary); font: var(--type-small); margin: 0; }
       .x-view h3 { margin: 0; }
       /* Desktop layout (laptops and bigger screens) */
@@ -265,6 +267,13 @@
         .x-tabs button { flex-direction: row; justify-content: flex-start; gap: 12px; min-height: 48px; padding: 0 12px; font: var(--type-label); }
         .x-tabs button[aria-current="page"] { background: var(--x-gold-soft); color: var(--x-red); }
         .x-tabs button span { width: 22px; text-align: center; }
+        .x-acct-actions { display: none; }
+        .x-tabs-acct {
+          display: flex; flex-direction: column; gap: 4px;
+          margin-top: 8px; padding-top: 10px; border-top: 1px solid var(--stroke-secondary);
+        }
+        .x-tabs-acct button { color: var(--text-secondary); }
+        .x-tabs-acct button:hover, .x-tabs-acct button:focus-visible { color: var(--x-red); background: var(--x-gold-soft); }
         .x-compose, .x-gate { bottom: 0; background: var(--x-card); }
         #deck { max-width: 460px; width: 100%; margin: 0 auto; }
         #v-discover:has(.x-empty-card) #deck { flex: 1; display: flex; flex-direction: column; justify-content: center; max-width: none; }
@@ -618,6 +627,10 @@
         <!-- 8 Profile -->
         <section class="x-view" id="v-profile" aria-label="Profile">
           <div class="x-top"><h2>Your profile</h2></div>
+          <div class="x-acct-actions" id="profile-acct">
+            <button class="x-btn" id="logout" type="button">Sign out</button>
+            <button class="x-btn" id="switch-acct" type="button">Switch account</button>
+          </div>
           <div id="me"></div>
           <div id="verify"></div>
           <div id="alerts-pref"></div>
@@ -639,7 +652,6 @@
             <a class="x-btn" id="help-mail" href="mailto:mukwanoarcadeapp@gmail.com?subject=Mukwano%20Arcade%20help">Email mukwanoarcadeapp@gmail.com</a>
           </div>
           <button class="x-btn" type="button" data-install hidden>📲 Install the app</button>
-          <button class="x-btn" id="logout">Sign out</button>
           <button class="x-btn x-btn--danger" id="del-acct" type="button">Delete my account</button>
           <p class="x-note" data-mode-note>18+ only</p>
           <p class="x-note x-legal"><a href="/terms">Terms</a> · <a href="/privacy">Privacy Policy</a> · <a href="/safety">Safety</a></p>
@@ -650,6 +662,10 @@
           <button data-tab="matches"><span aria-hidden="true">✉</span>Matches<b class="x-count" data-badge="matches" hidden></b></button>
           <button data-tab="plans"><span aria-hidden="true">☰</span>Plans</button>
           <button data-tab="profile"><span aria-hidden="true">☺</span>Profile</button>
+          <div class="x-tabs-acct">
+            <button type="button" id="logout-nav"><span aria-hidden="true">↩</span>Sign out</button>
+            <button type="button" id="switch-acct-nav"><span aria-hidden="true">⇄</span>Switch account</button>
+          </div>
         </nav>
 
         <aside class="x-rail" id="rail" hidden>
