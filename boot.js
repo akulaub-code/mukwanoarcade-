@@ -3,9 +3,13 @@
 (function () {
   var c = window.MUKWANO_CONFIG;
   var live = c && c.SUPABASE_URL && c.SUPABASE_ANON_KEY;
+  if (!live && window.MK_BOOT) window.MK_BOOT.done();
   var s = document.createElement("script");
   s.src = live ? "app.js" : "demo.js";
   if (live) s.type = "module";
+  s.onerror = function () {
+    if (window.MK_BOOT && window.MK_BOOT.pending) window.MK_BOOT.fail("Couldn't load the app.");
+  };
   document.body.appendChild(s);
 
   // Cloudflare Web Analytics: anonymous page counts, no cookies. Only when a token is set in config.js.
