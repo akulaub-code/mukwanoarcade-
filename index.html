@@ -2,7 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>Mukwano Arcade</title>
     <meta name="description" content="Find your person, right here in Uganda. Free to join, with a selfie-check Verified badge." />
     <meta name="theme-color" content="#8e1b2b" />
@@ -57,10 +57,14 @@
       .x-top h2 { font: var(--type-heading); margin: 0; flex: 1; }
       .x-logo { font: var(--type-label); color: var(--x-red); letter-spacing: 0.02em; }
       .x-back, .x-icon {
-        min-width: var(--tap); min-height: var(--tap); border-radius: var(--r-pill);
+        min-width: 48px; min-height: 48px; width: 48px; height: 48px; border-radius: var(--r-pill);
         border: 1px solid var(--stroke-primary); background: transparent; color: var(--text-primary);
-        font: var(--type-label); cursor: pointer;
+        font: 700 26px/1 var(--sans); cursor: pointer; display: inline-flex; align-items: center; justify-content: center;
+        padding: 0; flex: none;
       }
+      .x-back__ico, .x-menu__ico { display: block; }
+      .x-back__ico { width: 26px; height: 26px; }
+      .x-menu__ico { width: 22px; height: 22px; }
       .x-hero { position: relative; border-radius: var(--r-xl); overflow: hidden; min-height: 420px; display: flex; align-items: flex-end; background: var(--x-red-deep); }
       .x-hero img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
       .x-hero::after { content: ""; position: absolute; inset: 0; background: linear-gradient(to top, rgb(60 8 16 / 0.9), rgb(60 8 16 / 0.1) 60%); }
@@ -173,13 +177,62 @@
       .x-meter { height: 10px; border-radius: var(--r-pill); background: var(--x-warm-wash); overflow: hidden; }
       .x-meter > span { display: block; height: 100%; width: 0; border-radius: inherit; background: linear-gradient(90deg, var(--x-red), var(--x-gold)); }
       .x-rail .x-btn { min-height: 40px; }
-      .x-chat { flex: 1; display: flex; flex-direction: column; gap: 8px; overflow-y: auto; padding: 8px 0; }
+      .x-chat { flex: 1; display: flex; flex-direction: column; gap: 8px; overflow-y: auto; padding: 8px 0; min-height: 0; }
       .x-msg { max-width: 78%; padding: 10px 14px; border-radius: var(--r-m); font: var(--type-body); }
       .x-msg--me { align-self: flex-end; background: var(--x-red); color: var(--x-on-red); border-bottom-right-radius: 4px; }
       .x-msg--them { align-self: flex-start; background: var(--fill-tertiary); border-bottom-left-radius: 4px; }
       .x-typing { font: var(--type-small); color: var(--text-secondary); margin: 0; min-height: 18px; }
       .x-compose { display: flex; gap: 8px; position: sticky; bottom: 84px; background: var(--fill-primary-on); padding-top: 8px; }
       .x-compose .x-btn { width: auto; }
+      .x-chat-top { gap: 10px; }
+      .x-chat-who {
+        flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px;
+        background: none; border: 0; padding: 0; color: inherit; font: inherit; cursor: pointer; text-align: left;
+      }
+      .x-chat-ava { width: 40px; height: 40px; font: var(--type-small); }
+      .x-chat-who__copy { min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+      .x-chat-who__name { font: var(--type-heading); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .x-chat-who__sub { font: var(--type-small); color: var(--text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .x-chat-ver { color: var(--x-gold); font-weight: 600; }
+      #v-chat { gap: 10px; }
+      #v-chat .x-chat {
+        margin: 0 -4px; padding: 12px 10px 10px; border-radius: 18px;
+        background-color: light-dark(#f4ebe3, #191513);
+        background-image:
+          radial-gradient(circle at 10px 10px, light-dark(rgb(142 27 43 / 0.09), rgb(226 89 107 / 0.12)) 1.15px, transparent 1.35px),
+          radial-gradient(circle at 28px 26px, light-dark(rgb(168 117 0 / 0.10), rgb(231 181 60 / 0.10)) 1px, transparent 1.2px);
+        background-size: 36px 36px;
+      }
+      .x-match-intro {
+        align-self: stretch; display: flex; flex-direction: column; align-items: center; text-align: center; gap: 8px;
+        padding: 16px 14px 14px; border-radius: 18px;
+        background: light-dark(rgb(255 253 251 / 0.92), rgb(42 34 30 / 0.94));
+        border: 1px solid var(--x-card-line);
+      }
+      .x-match-intro .x-dot-ava { width: 72px; height: 72px; font: var(--type-heading); }
+      .x-match-intro h3 { margin: 0; font: var(--type-heading); }
+      .x-match-intro p { margin: 0; color: var(--text-secondary); font: var(--type-small); }
+      .x-match-intro .x-tags { justify-content: center; }
+      .x-day {
+        align-self: center; margin: 4px 0; padding: 3px 10px; border-radius: var(--r-pill);
+        font: var(--type-small); color: var(--text-secondary);
+        background: light-dark(rgb(255 253 251 / 0.86), rgb(34 28 26 / 0.88));
+        border: 1px solid var(--stroke-secondary);
+      }
+      .x-msg-block { display: flex; flex-direction: column; gap: 2px; max-width: 82%; }
+      .x-msg-block--me { align-self: flex-end; align-items: flex-end; }
+      .x-msg-block--them { align-self: flex-start; align-items: flex-start; }
+      .x-msg-block .x-msg { max-width: 100%; }
+      .x-msg-time { font: 400 11px/1.3 var(--sans); color: var(--text-secondary); padding: 0 4px; }
+      .x-msg-seen { font: 400 11px/1.3 var(--sans); color: var(--text-secondary); padding: 0 4px; }
+      .x-starters { display: flex; flex-wrap: wrap; gap: 8px; }
+      .x-starters[hidden] { display: none; }
+      .x-starter {
+        max-width: 100%; border-radius: var(--r-pill); border: 1px solid var(--x-card-line);
+        background: var(--x-warm-wash); color: var(--text-primary); font: var(--type-small);
+        padding: 8px 12px; cursor: pointer; text-align: left;
+      }
+      .x-plan-chat { background: transparent; }
       .x-plans { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
       .x-plans-layout { display: flex; flex-direction: column; gap: 16px; }
       .x-prompt-card, .x-meetup {
@@ -325,6 +378,26 @@
         .x-tabs .x-count { position: static; margin-left: auto; }
         .x-gate { bottom: 0; }
         .x-offline { border-radius: var(--r-s); margin-bottom: 8px; }
+        body.is-in-chat .page { padding-block: 12px; }
+        body.is-in-chat .x-app { align-items: stretch; min-height: calc(100dvh - 24px); }
+        #v-chat.is-on {
+          height: calc(100dvh - 24px); max-height: calc(100dvh - 24px);
+          min-height: 0; overflow: hidden;
+        }
+        #v-chat .x-compose, #v-chat .x-gate { background: var(--x-card); }
+      }
+      @media (max-width: 899px) {
+        body.is-in-chat, body.is-in-chat .page { height: 100dvh; overflow: hidden; }
+        body.is-in-chat .page { padding: 0; }
+        body.is-in-chat .x-app { min-height: 100dvh; height: 100dvh; border-inline: 0; }
+        body.is-in-chat .x-tabs { display: none !important; }
+        body.is-in-chat #v-chat.is-on {
+          min-height: 100dvh; max-height: 100dvh; height: 100dvh; overflow: hidden;
+          padding: calc(12px + env(safe-area-inset-top, 0px)) 16px calc(10px + env(safe-area-inset-bottom, 0px));
+        }
+        body.is-in-chat .x-compose,
+        body.is-in-chat .x-gate { bottom: 0; padding-bottom: 0; }
+        body.is-in-chat .x-toast { bottom: calc(18px + env(safe-area-inset-bottom, 0px)); }
       }
       /* Landing page (welcome) */
       #v-welcome.is-on { display: block; padding: 0; }
@@ -604,13 +677,24 @@
 
         <!-- 6b Chat -->
         <section class="x-view" id="v-chat" aria-label="Chat">
-          <div class="x-top">
-            <button class="x-back" data-view="matches" aria-label="Back to matches">←</button>
-            <h2 style="flex:1;min-width:0"><button class="x-namebtn" id="chat-name" aria-label="View profile"></button></h2>
-            <button class="x-icon" id="chat-menu" aria-label="Chat options">⋯</button>
+          <div class="x-top x-chat-top">
+            <button class="x-back" data-view="matches" aria-label="Back to matches">
+              <svg class="x-back__ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M15.2 4.8 8 12l7.2 7.2" fill="none" stroke="currentColor" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </button>
+            <button class="x-chat-who" id="chat-who" type="button" aria-label="View profile">
+              <span class="x-dot-ava x-chat-ava" id="chat-ava" aria-hidden="true"></span>
+              <span class="x-chat-who__copy">
+                <span class="x-chat-who__name" id="chat-name"></span>
+                <span class="x-chat-who__sub" id="chat-sub"></span>
+              </span>
+            </button>
+            <button class="x-icon" id="chat-menu" aria-label="Chat options">
+              <svg class="x-menu__ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="6" cy="12" r="1.85" fill="currentColor"/><circle cx="12" cy="12" r="1.85" fill="currentColor"/><circle cx="18" cy="12" r="1.85" fill="currentColor"/></svg>
+            </button>
           </div>
           <div class="x-chat" id="chat-log" aria-live="polite"></div>
           <p class="x-typing" id="typing"></p>
+          <div class="x-starters" id="chat-starters" hidden></div>
           <div class="x-gate" id="chat-gate" hidden></div>
           <form class="x-compose" id="compose">
             <input class="x-input" id="msg" placeholder="Type a message" autocomplete="off" aria-label="Message" />
