@@ -129,6 +129,7 @@ function show(v) {
   const tabbed = TABS.includes(v) || v === "chat";
   $("tabs").hidden = !tabbed;
   if ($("rail")) $("rail").hidden = !tabbed;
+  document.body.classList.toggle("is-in-chat", v === "chat");
   document.querySelectorAll("[data-tab]").forEach((b) => b.removeAttribute("aria-current"));
   const tb = document.querySelector(`[data-tab="${v === "chat" ? "matches" : v}"]`);
   if (tb) tb.setAttribute("aria-current", "page");
@@ -589,6 +590,101 @@ function ago(t) {
   const d = Math.floor((Date.now() - new Date(t).getTime()) / 86400000);
   return d <= 0 ? "today" : d === 1 ? "yesterday" : d < 7 ? d + " days ago" : new Date(t).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
 }
+const STARTER_BY_INTEREST = {
+  Music: "What song is on repeat for you this week?",
+  Church: "Which church do you usually go to on Sunday?",
+  Football: "Are you a Cranes fan, or club football first?",
+  Cooking: "What's the one dish you cook best?",
+  Travel: "Where in Uganda would you love to go next?",
+  Business: "What kind of work keeps you busy these days?",
+  Movies: "What's a film you can watch again and again?",
+  Fitness: "Do you train in the morning or after work?",
+  "Road Trips": "What's the best road trip you've taken here?",
+  "Cafes & Food": "Where's your favourite place for a Rolex?",
+  Reading: "What are you reading at the moment?",
+  Tech: "What are you building or learning right now?",
+  Photography: "What's your favourite place to take photos?",
+  Fashion: "Where do you like to shop in town?",
+  Comedy: "Who always makes you laugh?",
+  "Nature & Hiking": "Have you been up to Sipi or the hills lately?",
+  Dancing: "What's your favourite song to dance to?",
+  Gaming: "What are you playing these days?",
+  "Art & Culture": "Any show or event you've enjoyed recently?",
+  Volunteering: "What cause do you care about most?"
+};
+const STARTER_FALLBACKS = [
+  "Hi, how's your day going?",
+  "What's your favourite spot in Kampala?",
+  "Rolex with egg, or without?"
+];
+function starterLines(shared) {
+  const out = [];
+  (shared || []).forEach((i) => { if (STARTER_BY_INTEREST[i] && out.length < 3) out.push(STARTER_BY_INTEREST[i]); });
+  STARTER_FALLBACKS.forEach((f) => { if (out.length < 3 && !out.includes(f)) out.push(f); });
+  return out.slice(0, 3);
+}
+function dayKey(t) { return ymd(new Date(t)); }
+function dayLabel(t) {
+  const k = dayKey(t), today = ymd(new Date()), yest = ymd(new Date(Date.now() - 86400000));
+  if (k === today) return "Today";
+  if (k === yest) return "Yesterday";
+  const d = new Date(t);
+  return d.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: d.getFullYear() !== new Date().getFullYear() ? "numeric" : undefined });
+}
+function timeLabel(t) {
+  return new Date(t).toLocaleTimeString("en-GB", { hour: "numeric", minute: "2-digit" });
+}
+function matchedWhen(t) {
+  if (!t) return "";
+  const label = dayLabel(t);
+  if (label === "Today") return "Matched today";
+  if (label === "Yesterday") return "Matched yesterday";
+  return "Matched " + new Date(t).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+}
+function chatShared(m) {
+  return sharedList((m && (m.interests || m.ints)) || [], (S.me && S.me.interests) || []);
+}
+function renderChatHead(m) {
+  if (!m) return;
+  $("chat-name").textContent = m.name || "";
+  const ava = $("chat-ava");
+  if (ava) {
+    ava.style.background = grad(m.other_id || m.id);
+    ava.innerHTML = avaInner(m);
+  }
+  const bits = [];
+  if (m.town) bits.push(esc(m.town));
+  if (m.verified) bits.push('<span class="x-chat-ver">✓ Verified</span>');
+  if ($("chat-sub")) $("chat-sub").innerHTML = bits.join(" · ");
+}
+function matchIntroHtml(m) {
+  if (!m) return "";
+  const shared = chatShared(m);
+  const when = matchedWhen(m.matched_at);
+  const sharedLine = shared.length
+    ? "You both like " + shared.slice(0, 3).join(", ")
+    : "Say hello and get to know each other.";
+  return `<div class="x-match-intro">
+    <span class="x-dot-ava" style="background:${grad(m.other_id)}">${avaInner(m)}</span>
+    <h3>${esc(m.name)}</h3>
+    <p>${[when, m.town ? esc(m.town) : ""].filter(Boolean).join(" · ") || "You're a match"}</p>
+    <p>${esc(sharedLine)}</p>
+    ${shared.length ? `<div class="x-tags">${shared.map((i) => `<span class="x-mini is-shared">${esc(i)}</span>`).join("")}</div>` : ""}
+  </div>`;
+}
+function renderStarters(count, shared, canChat) {
+  const box = $("chat-starters"); if (!box) return;
+  if (!canChat || count > 3) { box.hidden = true; box.innerHTML = ""; return; }
+  box.hidden = false;
+  box.innerHTML = starterLines(shared).map((t) => `<button type="button" class="x-starter" data-starter="${esc(t)}">${esc(t)}</button>`).join("");
+}
+function msgBlockHtml(x, mine, extra) {
+  const st = x.state === "failed" ? " x-msg--failed" : x.state === "sending" ? " x-msg--sending" : "";
+  const when = x.created_at ? `<time class="x-msg-time" datetime="${esc(x.created_at)}">${esc(timeLabel(x.created_at))}</time>` : "";
+  const body = `<div class="x-msg x-msg--${mine ? "me" : "them"}${st}">${esc(x.body)}</div>`;
+  const retry = x.state === "failed" ? `<button class="x-msg-retry" type="button" data-retry-msg="${esc(x.id)}">Not sent · Tap to retry</button>` : "";
+  return `<div class="x-msg-block x-msg-block--${mine ? "me" : "them"}">${body}${when}${extra || ""}${retry}</div>`;
+}
 $("likes-list").addEventListener("click", (e) => {
   const b = e.target.closest("[data-liked]"); if (!b) return;
   const p = (S.likes || []).find((x) => x.id === b.dataset.liked);
@@ -602,20 +698,35 @@ $("match-list").addEventListener("click", (e) => {
 let MSGS = [];
 async function openChat(m) {
   if (!S.chat || String(S.chat.match_id) !== String(m.match_id)) $("msg").value = "";
-  S.chat = m;
+  const known = S.matches.find((x) => String(x.match_id) === String(m.match_id));
+  S.chat = Object.assign({}, known || {}, m);
   MSGS = [];
   show("chat");
-  $("chat-name").textContent = m.name;
+  renderChatHead(S.chat);
   renderGate();
   maybeSafety();
-  await loadChat();
+  await Promise.all([loadChat(), enrichChat(S.chat)]);
+}
+async function enrichChat(m) {
+  if (!m) return;
+  const [{ data: prof }, { data: matchRow }] = await Promise.all([
+    withTimeout(sb.rpc("match_profile", { pid: m.other_id }), 8000),
+    withTimeout(sb.from("matches").select("created_at").eq("id", m.match_id).maybeSingle(), 8000)
+  ]);
+  if (!S.chat || String(S.chat.match_id) !== String(m.match_id)) return;
+  const p = prof && prof[0];
+  if (p) Object.assign(S.chat, { name: p.name, town: p.town, verified: p.verified, photo_url: p.photo_url, interests: p.interests, age: p.age });
+  if (matchRow && matchRow.created_at) S.chat.matched_at = matchRow.created_at;
+  else if (!S.chat.matched_at && !MSGS.length && S.chat.last_at) S.chat.matched_at = S.chat.last_at;
+  renderChatHead(S.chat);
+  renderChat();
 }
 async function loadChat() {
   const m = S.chat; if (!m) return;
-  $("chat-log").innerHTML = `<p class="x-empty">Loading…</p>`;
+  $("chat-log").innerHTML = matchIntroHtml(m) + `<p class="x-empty">Loading…</p>`;
   // newest 200, shown oldest first
   const { data, error } = await withTimeout(sb.from("messages").select("id,sender_id,body,created_at").eq("match_id", m.match_id).order("created_at", { ascending: false }).limit(200));
-  if (S.chat !== m) return;
+  if (!S.chat || String(S.chat.match_id) !== String(m.match_id)) return;
   if (error) { $("chat-log").innerHTML = retryHtml(netMsg(error) + " Couldn't load messages.", "chat-retry"); $("chat-retry").onclick = loadChat; return; }
   const pending = MSGS.filter((x) => x.state);
   MSGS = (data || []).slice().sort((a, b) => String(a.created_at).localeCompare(String(b.created_at))).concat(pending);
@@ -629,14 +740,15 @@ async function verifyStatus() {
 }
 async function renderGate() {
   const gate = $("chat-gate"), form = $("compose"), chat = S.chat;
-  if (!S.me || S.me.verified) { gate.hidden = true; form.hidden = false; return; }
+  if (!S.me || S.me.verified) { gate.hidden = true; form.hidden = false; renderChat(); return; }
   form.hidden = true; gate.hidden = false;
+  if ($("chat-starters")) { $("chat-starters").hidden = true; $("chat-starters").innerHTML = ""; }
   gate.innerHTML = `<p class="x-meta">Checking…</p>`;
   // approved since they signed in? pick up the new badge
   const { data: prof } = await withTimeout(sb.from("profiles").select("*").eq("id", S.uid).maybeSingle(), 8000);
   if (prof && prof.id === S.uid) S.me = prof;
   if (S.chat !== chat) return;
-  if (S.me.verified) { gate.hidden = true; form.hidden = false; return; }
+  if (S.me.verified) { gate.hidden = true; form.hidden = false; renderChat(); return; }
   const st = await verifyStatus();
   if (S.chat !== chat) return;
   gate.innerHTML = st === "pending"
@@ -657,7 +769,12 @@ function maybeSafety() {
   $("safety-ok").focus();
 }
 $("safety-ok").onclick = () => { try { localStorage.setItem("mk-safety-ok", "1"); } catch (_) {} $("o-safety").classList.remove("is-on"); };
-$("chat-name").onclick = () => S.chat && openProfile(S.chat.other_id, "inchat");
+$("chat-who").onclick = () => S.chat && openProfile(S.chat.other_id, "inchat");
+if ($("chat-starters")) $("chat-starters").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-starter]"); if (!b) return;
+  $("msg").value = b.dataset.starter;
+  $("msg").focus();
+});
 // from = "inchat" (opened from a chat), "plans" (opened from Plans), a match object (show "Message"), or null (a like still waiting)
 async function openProfile(pid, from) {
   $("prof-body").innerHTML = `<p class="x-empty" style="padding:24px">Loading…</p>`;
@@ -707,13 +824,20 @@ $("o-prof").addEventListener("click", (e) => { if (e.target.id === "o-prof") clo
 function stopChat() { if (S.chatSub) { sb.removeChannel(S.chatSub); S.chatSub = null; } }
 function renderChat() {
   if (!S.chat) return;
-  $("chat-log").innerHTML = MSGS.length
-    ? MSGS.map((x) => {
-        const st = x.state === "failed" ? " x-msg--failed" : x.state === "sending" ? " x-msg--sending" : "";
-        const b = `<div class="x-msg x-msg--${x.sender_id === S.me.id ? "me" : "them"}${st}">${esc(x.body)}</div>`;
-        return x.state === "failed" ? b + `<button class="x-msg-retry" type="button" data-retry-msg="${esc(x.id)}">Not sent · Tap to retry</button>` : b;
-      }).join("")
-    : `<p class="x-empty">You matched with ${esc(S.chat.name)}. Say hello!</p>`;
+  const canChat = !!(S.me && S.me.verified && !$("compose").hidden);
+  let lastDay = "";
+  const thread = MSGS.map((x) => {
+    const mine = x.sender_id === S.me.id;
+    const stamp = x.created_at || "";
+    let day = "";
+    if (stamp) {
+      const k = dayKey(stamp);
+      if (k !== lastDay) { lastDay = k; day = `<div class="x-day">${esc(dayLabel(stamp))}</div>`; }
+    }
+    return day + msgBlockHtml(x, mine);
+  }).join("");
+  $("chat-log").innerHTML = matchIntroHtml(S.chat) + (thread || "");
+  renderStarters(MSGS.length, chatShared(S.chat), canChat);
   $("chat-log").scrollTop = 1e6;
 }
 let TMP = 0;
@@ -730,7 +854,7 @@ $("chat-log").addEventListener("click", (e) => {
 });
 async function sendMsg(body, tmp) {
   const chat = S.chat;
-  if (!tmp) { tmp = { id: "tmp-" + ++TMP, sender_id: S.me.id, body, state: "sending" }; MSGS.push(tmp); }
+  if (!tmp) { tmp = { id: "tmp-" + ++TMP, sender_id: S.me.id, body, state: "sending", created_at: new Date().toISOString() }; MSGS.push(tmp); }
   else tmp.state = "sending";
   renderChat();
   const { data, error } = await withTimeout(sb.from("messages").insert({ match_id: chat.match_id, sender_id: S.me.id, body }).select().single());
