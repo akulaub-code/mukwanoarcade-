@@ -1,7 +1,7 @@
 -- Mukwano Arcade · Plans social tab
 -- Idempotent. Apply this file in the Supabase SQL editor BEFORE merging the PR.
 -- Does not change Discover matching, profiles RLS, or existing chat tables.
--- The notify Edge Function must be redeployed separately so it accepts type "prompt".
+-- The notify Edge Function must be redeployed separately so it accepts types "prompt" and "plan_join".
 
 -- ---------------------------------------------------------------------------
 -- Helpers
@@ -181,6 +181,15 @@ create table if not exists public.plan_members (
   primary key (plan_id, user_id)
 );
 
+-- One row per person per plan, so leave-and-rejoin cannot spam the host.
+create table if not exists public.plan_join_alerts (
+  id bigint generated always as identity primary key,
+  plan_id bigint not null references public.plans(id) on delete cascade,
+  joiner_id uuid not null references public.profiles(id) on delete cascade,
+  created_at timestamptz not null default now(),
+  constraint plan_join_alerts_once unique (plan_id, joiner_id)
+);
+
 create table if not exists public.plan_messages (
   id bigint generated always as identity primary key,
   plan_id bigint not null references public.plans(id) on delete cascade,
@@ -197,6 +206,8 @@ create index if not exists plans_starts_idx on public.plans (starts_at);
 create index if not exists plans_host_idx on public.plans (host_id);
 create index if not exists plans_interest_idx on public.plans (interest);
 create index if not exists plan_members_user_idx on public.plan_members (user_id);
+create index if not exists plan_join_alerts_plan_idx on public.plan_join_alerts (plan_id);
+create index if not exists plan_join_alerts_joiner_idx on public.plan_join_alerts (joiner_id);
 create index if not exists plan_messages_plan_created_idx on public.plan_messages (plan_id, created_at);
 create index if not exists plan_messages_sender_idx on public.plan_messages (sender_id);
 create index if not exists weekly_prompts_created_by_idx on public.weekly_prompts (created_by);
@@ -205,12 +216,14 @@ alter table public.weekly_prompts enable row level security;
 alter table public.prompt_answers enable row level security;
 alter table public.plans enable row level security;
 alter table public.plan_members enable row level security;
+alter table public.plan_join_alerts enable row level security;
 alter table public.plan_messages enable row level security;
 
 revoke all on table public.weekly_prompts from public, anon, authenticated;
 revoke all on table public.prompt_answers from public, anon, authenticated;
 revoke all on table public.plans from public, anon, authenticated;
 revoke all on table public.plan_members from public, anon, authenticated;
+revoke all on table public.plan_join_alerts from public, anon, authenticated;
 revoke all on table public.plan_messages from public, anon, authenticated;
 
 grant select on table public.weekly_prompts to authenticated;
@@ -222,6 +235,7 @@ grant select, insert, update, delete on table public.weekly_prompts to service_r
 grant select, insert, update, delete on table public.prompt_answers to service_role;
 grant select, insert, update, delete on table public.plans to service_role;
 grant select, insert, update, delete on table public.plan_members to service_role;
+grant select, insert, update, delete on table public.plan_join_alerts to service_role;
 grant select, insert, update, delete on table public.plan_messages to service_role;
 
 -- Membership helper after tables exist
@@ -279,14 +293,16 @@ create policy "plan members read" on public.plan_members
   using (
     public.plans_person_visible(user_id)
     and (
-      public.is_plan_member(plan_id)
+      (select public.am_i_admin())
+      or public.is_plan_member(plan_id)
+      -- Non-members may see only the host row, never the rest of the attendee list.
       or exists (
         select 1 from public.plans p
         where p.id = plan_id
+          and p.host_id = user_id
           and p.status = 'open'
           and public.plans_person_visible(p.host_id)
       )
-      or (select public.am_i_admin())
     )
   );
 
@@ -488,8 +504,44 @@ revoke all on function private.plan_members_guard() from public, anon, authentic
 revoke all on function private.plan_messages_guard() from public, anon, authenticated;
 
 -- ---------------------------------------------------------------------------
--- Push: new weekly prompt
+-- Push: new weekly prompt, and a host alert when someone joins a plan
 -- ---------------------------------------------------------------------------
+
+create or replace function private.on_plan_join_push()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare host uuid; alert_id bigint;
+begin
+  select host_id into host from public.plans where id = new.plan_id;
+  if host is null or host = new.user_id then
+    return null;
+  end if;
+  if private.is_blocked_between(host, new.user_id)
+     or private.is_fake_hidden(host)
+     or private.is_fake_hidden(new.user_id) then
+    return null;
+  end if;
+  insert into public.plan_join_alerts(plan_id, joiner_id)
+  values (new.plan_id, new.user_id)
+  on conflict (plan_id, joiner_id) do nothing
+  returning id into alert_id;
+  if alert_id is not null then
+    perform private.notify_push('plan_join', alert_id);
+  end if;
+  return null;
+end
+$$;
+
+drop trigger if exists plan_members_join_push on public.plan_members;
+create trigger plan_members_join_push
+  after insert on public.plan_members
+  for each row execute function private.on_plan_join_push();
+
+revoke all on function private.on_plan_join_push() from public, anon, authenticated;
+
 
 create or replace function private.on_prompt_push()
 returns trigger
@@ -547,6 +599,28 @@ begin
     b := 'Open Plans to answer and see what others said.';
     u := '/?open=plans';
     g := 'prompt-' || p_id;
+  elsif p_type = 'plan_join' then
+    declare
+      alert public.plan_join_alerts;
+      pl public.plans;
+      joiner_name text;
+    begin
+      select * into alert from public.plan_join_alerts where id = p_id;
+      if alert.id is null then return; end if;
+      select * into pl from public.plans where id = alert.plan_id;
+      if pl.id is null or pl.host_id = alert.joiner_id then return; end if;
+      if private.is_blocked_between(pl.host_id, alert.joiner_id)
+         or private.is_fake_hidden(pl.host_id)
+         or private.is_fake_hidden(alert.joiner_id) then
+        return;
+      end if;
+      who := array[pl.host_id];
+      joiner_name := coalesce((select name from public.profiles where id = alert.joiner_id), 'Someone');
+      t := joiner_name || ' joined ' || pl.title;
+      b := 'Open the plan to see who is going.';
+      u := '/?open=plans&p=' || pl.id;
+      g := 'plan-join-' || pl.id || '-' || alert.joiner_id;
+    end;
   else
     raise exception 'BAD_TYPE';
   end if;
@@ -765,13 +839,12 @@ as $$
     and public.plans_viewer_ok()
     and public.plans_person_visible(p.host_id)
     and public.plans_person_visible(pr.id)
+    and (p.status = 'open' or public.is_plan_member(p.id) or p.host_id = auth.uid() or public.am_i_admin())
     and (
       public.is_plan_member(p.id)
-      or (p.status = 'open' and p.starts_at > now())
       or public.am_i_admin()
+      or pr.id = p.host_id
     )
-    -- After the meetup, only people who joined can open the attendee list.
-    and (now() < p.starts_at or public.is_plan_member(p.id) or public.am_i_admin())
   order by (pr.id = p.host_id) desc, m.joined_at;
 $$;
 
@@ -829,6 +902,7 @@ as $$
       where p.host_id = pid and p.status = 'open' and public.plans_person_visible(p.host_id)
     )
     or exists (
+      -- Fellow attendees are an encounter only after the viewer has joined that plan.
       select 1 from public.plan_members m
       join public.plans p on p.id = m.plan_id
       where m.user_id = pid

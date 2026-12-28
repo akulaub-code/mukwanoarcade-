@@ -62,7 +62,7 @@ const PHOTO_MAX = 15 * 1024 * 1024; // raw limit; photos are shrunk to a ~1 MB J
 const S = { email: "", uid: null, me: null, admin: false, photoFile: null, filter: loadFilter(), gold: false, deck: [], matches: [], chat: null, chatSub: null, mode: "signup", draft: { gender: "", seek: "", intent: "", ints: [] }, plan: "week" };
 
 // Where a push alert or link wants to land (?open=chat&m=12 / matches / admin). Read before the URL is cleaned.
-const OPEN = (() => { const q = new URLSearchParams(location.search); return { open: q.get("open"), m: q.get("m") }; })();
+const OPEN = (() => { const q = new URLSearchParams(location.search); return { open: q.get("open"), m: q.get("m"), p: q.get("p") }; })();
 const TIMEOUT_MS = window.MK_TIMEOUT_MS || 15000;
 // Weak network: a request that hangs turns into an error with a Retry button instead of a spinner forever.
 function withTimeout(p, ms = TIMEOUT_MS) {
@@ -955,7 +955,11 @@ function routeOpen(o) {
   if (!S.me || !o || !o.open) return false;
   if (o.open === "chat" && /^\d+$/.test(o.m || "")) { openChatById(o.m); return true; }
   if (o.open === "matches") { show("matches"); return true; }
-  if (o.open === "plans") { show("plans"); return true; }
+  if (o.open === "plans") {
+    show("plans");
+    if (/^\d+$/.test(o.p || "")) setTimeout(() => openMeetup(+o.p), 0);
+    return true;
+  }
   if (o.open === "admin" && S.admin) { show("profile"); setTimeout(() => { const q = $("admin-queue") || $("admin"); q.scrollIntoView({ block: "start" }); }, 900); return true; }
   return false;
 }
@@ -967,7 +971,7 @@ async function openChatById(mid) {
 if ("serviceWorker" in navigator) navigator.serviceWorker.addEventListener("message", (e) => {
   if (!e.data || e.data.type !== "mk-open") return;
   const q = new URL(e.data.url, location.origin).searchParams;
-  routeOpen({ open: q.get("open"), m: q.get("m") });
+  routeOpen({ open: q.get("open"), m: q.get("m"), p: q.get("p") });
 });
 
 /* ---------- selfie verification ---------- */
@@ -1220,6 +1224,7 @@ async function openMeetup(id) {
     <p class="x-meta">${esc(p.interest)} · ${esc(kampalaWhen(p.starts_at))} Kampala · ${esc(p.place)}</p>
     <p class="x-meta">${p.member_count} of ${p.capacity} going${p.status !== "open" ? " · " + esc(p.status) : ""}</p>
     <p class="x-hint">Meet in a public place. Tell a friend where you're going, and don't send money.</p>
+    ${!p.joined ? `<p class="x-meta">You'll see who's going after you join.</p>` : ""}
     <div class="x-stack" id="pl-people">${people.map((u) => `<button class="x-mrow" type="button" data-att="${esc(u.id)}"><span class="x-dot-ava" style="background:${grad(u.id)}">${avaInner(u)}</span><span><b>${esc(u.name)}, ${u.age}</b><small>${u.host ? "Host · " : ""}${esc(u.town || "")}</small></span></button>`).join("")}</div>
     ${p.joined ? `<div class="x-chat x-plan-chat" id="pl-chat"></div>
       ${p.chat_open ? `<form class="x-compose" id="pl-compose" style="position:static"><input class="x-input" id="pl-msg" maxlength="1000" placeholder="Message the group" /><button class="x-btn x-btn--main" type="submit">Send</button></form>` : `<p class="x-meta">This group chat is closed.</p>`}` : ""}

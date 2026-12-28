@@ -327,9 +327,25 @@
             <div class="x-stack">${DEMO_PROMPT.answers.map((a) => { const p = PROFILES.find((x) => x.id === a.id); return `<button class="x-answer" type="button"><span class="x-dot-ava" style="background:${grad(p.id)}">${initials(p.name)}</span><span><b>${esc(p.name)}, ${p.age}</b><small class="x-meta">${esc(p.town)}</small><div>${esc(a.body)}</div></span></button>`; }).join("")}</div>`;
           $("ans-save").onclick = () => toast("Demo: answers stay on this page only");
           const mine = (S.user && S.user.ints) || [];
-          $("plans-meetups").innerHTML = DEMO_PLANS.map((p) => `<button class="x-meetup${mine.includes(p.interest) ? " is-match" : ""}" type="button">
+          $("plans-meetups").innerHTML = DEMO_PLANS.map((p) => `<button class="x-meetup${mine.includes(p.interest) ? " is-match" : ""}" type="button" data-demo-plan="${p.id}">
             <div class="x-meetup-meta">${mine.includes(p.interest) ? '<span class="x-mini is-shared">Matches your interests</span>' : ""}<span class="x-mini">${esc(p.interest)}</span><span class="x-mini">${p.n}/${p.cap} going</span></div>
             <h3>${esc(p.title)}</h3><p class="x-meta">${esc(p.when)} · ${esc(p.place)}</p></button>`).join("");
+          $("plans-meetups").onclick = (e) => {
+            const b = e.target.closest("[data-demo-plan]"); if (!b) return;
+            const p = DEMO_PLANS.find((x) => String(x.id) === b.dataset.demoPlan); if (!p) return;
+            const host = PROFILES.find((x) => x.id === p.host);
+            $("plan-body").innerHTML = `<h2 id="plan-h">${esc(p.title)}</h2>
+              <p class="x-meta">${esc(p.interest)} · ${esc(p.when)} Kampala · ${esc(p.place)}</p>
+              <p class="x-meta">${p.n} of ${p.cap} going</p>
+              <p class="x-hint">Meet in a public place. Tell a friend where you're going, and don't send money.</p>
+              <p class="x-meta">You'll see who's going after you join.</p>
+              <div class="x-stack"><div class="x-mrow"><span class="x-dot-ava" style="background:${grad(host.id)}">${initials(host.name)}</span><span><b>${esc(host.name)}, ${host.age}</b><small>Host · ${esc(host.town)}</small></span></div></div>
+              <button class="x-btn x-btn--main" id="pl-join" type="button">Join plan</button>
+              <button class="x-btn" id="pl-cancel" type="button">Close</button>`;
+            $("o-plan").classList.add("is-on");
+            $("pl-cancel").onclick = () => $("o-plan").classList.remove("is-on");
+            $("pl-join").onclick = () => toast("Demo: joining a plan works on the live app");
+          };
           $("plans-create").onclick = () => toast("Demo: creating a plan works on the live app");
         }
 
