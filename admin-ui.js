@@ -20,6 +20,35 @@
     const dt = new Date(t);
     return Number.isNaN(dt.getTime()) ? "—" : dt.toLocaleDateString("en-GB");
   };
+  const whenLong = (t) => {
+    if (!t) return "";
+    const dt = new Date(t);
+    return Number.isNaN(dt.getTime()) ? "" : dt.toLocaleString("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
+  };
+  function sanctionBadge(u) {
+    if (!u) return "";
+    if (u.sanction_kind === "ban") return `<span class="x-mod-badge x-mod-badge--ban">Banned</span>`;
+    if (u.sanction_kind === "suspend") {
+      const until = whenLong(u.sanction_until);
+      return `<span class="x-mod-badge x-mod-badge--suspend">Suspended${until ? " until " + esc(until) : ""}</span>`;
+    }
+    return "";
+  }
+  function canModerate(u) {
+    return !!(u && u.id && !u.is_admin && Object.prototype.hasOwnProperty.call(u, "sanction_kind"));
+  }
+  function moderateButtons(u) {
+    if (!canModerate(u)) return "";
+    if (u.sanction_kind === "ban") {
+      return `<button class="x-btn" data-unban="${esc(u.id)}" type="button">Unban</button>`;
+    }
+    if (u.sanction_kind === "suspend") {
+      return `<button class="x-btn" data-unsuspend="${esc(u.id)}" type="button">Unsuspend</button>
+        <button class="x-btn x-btn--danger" data-ban="${esc(u.id)}" type="button">Ban</button>`;
+    }
+    return `<button class="x-btn" data-suspend="${esc(u.id)}" type="button">Suspend</button>
+      <button class="x-btn x-btn--danger" data-ban="${esc(u.id)}" type="button">Ban</button>`;
+  }
   const waited = (t) => {
     const h = Math.floor((Date.now() - new Date(t).getTime()) / 3600000);
     if (!Number.isFinite(h) || h < 0) return "just now";
@@ -153,20 +182,31 @@
     }
     const rows = data.users || [];
     const q = data.userQuery || "";
+    const filter = data.userFilter || "";
+    const filters = [
+      { id: "", label: "All" },
+      { id: "suspended", label: "Suspended" },
+      { id: "banned", label: "Banned" }
+    ];
+    const canFilter = rows.some((u) => Object.prototype.hasOwnProperty.call(u, "sanction_kind")) || !!data.moderationReady;
     return `<div class="x-panel"><h3>Users</h3>
       <label class="x-field"><span>Search by name or town</span>
         <input class="x-input" id="admin-user-q" type="search" maxlength="40" value="${esc(q)}" placeholder="Nakato, Gulu…" /></label>
       <button class="x-btn" id="admin-user-search" type="button">Search</button>
+      ${canFilter ? `<div class="x-admin-nav" role="group" aria-label="User status filter">${filters.map((f) =>
+        `<button type="button" data-user-filter="${f.id}" aria-pressed="${filter === f.id}">${esc(f.label)}</button>`
+      ).join("")}</div>` : ""}
       ${rows.length ? rows.map((u) => `
         <div class="x-admin-item">
-          <b>${esc(u.name)}${u.age ? ", " + u.age : ""} ${u.verified ? "✓" : ""}</b>
+          <b>${esc(u.name)}${u.age ? ", " + u.age : ""} ${u.verified ? "✓" : ""} ${sanctionBadge(u)}</b>
           <span class="x-meta">${esc(u.town || "")}${u.gender ? " · " + esc(u.gender) : ""}${u.hidden ? " · Hidden from Discover" : ""}${u.open_reports ? " · " + u.open_reports + " open report" + (u.open_reports === 1 ? "" : "s") : ""} · joined ${when(u.created_at)}</span>
           <div class="x-row2">
             <button class="x-btn" data-user="${esc(u.id)}" type="button">View profile</button>
             <button class="x-btn" data-verify="${esc(u.id)}" data-v="${u.verified ? "0" : "1"}" type="button">${u.verified ? "Remove ✓" : "Verify ✓"}</button>
           </div>
+          ${canModerate(u) ? `<div class="x-row2">${moderateButtons(u)}</div>` : ""}
           ${u.hidden ? `<button class="x-btn" data-restore="${esc(u.id)}" type="button">Restore to Discover</button>` : ""}
-        </div>`).join("") : `<p class="x-meta">${q ? "No matching profiles." : "No profiles yet."}</p>`}
+        </div>`).join("") : `<p class="x-meta">${q || filter ? "No matching profiles." : "No profiles yet."}</p>`}
     </div>`;
   }
 
@@ -195,13 +235,63 @@
       ${(u.interests || []).length ? `<div class="x-tags">${(u.interests || []).map((i) => `<span class="x-mini">${esc(i)}</span>`).join("")}</div>` : ""}
       <p class="x-meta">Joined ${when(u.created_at)} · Last activity ${when(u.last_activity)}</p>
       <p class="x-meta">${u.hidden ? "Hidden from Discover · " : ""}${u.fake_reports || 0} fake-profile reports · ${u.open_reports || 0} open reports</p>
+      ${sanctionBadge(u) ? `<p>${sanctionBadge(u)}</p>` : ""}
+      ${u.sanction_reason ? `<p class="x-meta">Reason: ${esc(u.sanction_reason)}</p>` : ""}
       <p class="x-meta">${n(u.swipe_count)} swipes · ${n(u.match_count)} matches · ${n(u.message_count)} messages sent</p>
       <div class="x-row2">
         <button class="x-btn" data-verify="${esc(u.id)}" data-v="${u.verified ? "0" : "1"}" type="button">${u.verified ? "Remove ✓" : "Verify ✓"}</button>
         ${u.hidden ? `<button class="x-btn" data-restore="${esc(u.id)}" type="button">Restore</button>` : `<button class="x-btn" id="admin-prof-close" type="button">Close</button>`}
       </div>
+      ${canModerate(u) ? `<div class="x-row2">${moderateButtons(u)}</div>` : ""}
       ${u.hidden ? `<button class="x-btn" id="admin-prof-close" type="button">Close</button>` : ""}
     </div>`;
+  }
+
+  function confirmSheet(kind, u) {
+    const name = esc((u && u.name) || "this person");
+    if (kind === "suspend") {
+      return `<h2 id="menu-h">Suspend ${name}?</h2>
+        <p class="x-meta">They will be hidden from everyone and cannot use the app until the suspension ends. You can unsuspend at any time.</p>
+        <label class="x-field"><span>Duration</span>
+          <select class="x-input" id="mod-days">
+            <option value="1">1 day</option>
+            <option value="3">3 days</option>
+            <option value="7" selected>7 days</option>
+            <option value="30">30 days</option>
+          </select></label>
+        <label class="x-field"><span>Short reason</span>
+          <input class="x-input" id="mod-reason" maxlength="200" placeholder="Asked others for money" /></label>
+        <p class="x-err" id="mod-err" role="alert"></p>
+        <div class="x-row2">
+          <button class="x-btn x-btn--main" id="mod-confirm" type="button">Confirm suspend</button>
+          <button class="x-btn" id="mod-cancel" type="button">Cancel</button>
+        </div>`;
+    }
+    if (kind === "ban") {
+      return `<h2 id="menu-h">Ban ${name}?</h2>
+        <p class="x-meta">They will be hidden from everyone and cannot use the app. A ban stays until you unban them.</p>
+        <label class="x-field"><span>Reason</span>
+          <input class="x-input" id="mod-reason" maxlength="200" placeholder="Repeated harassment" /></label>
+        <p class="x-err" id="mod-err" role="alert"></p>
+        <div class="x-row2">
+          <button class="x-btn x-btn--danger" id="mod-confirm" type="button">Confirm ban</button>
+          <button class="x-btn" id="mod-cancel" type="button">Cancel</button>
+        </div>`;
+    }
+    if (kind === "unsuspend") {
+      return `<h2 id="menu-h">Unsuspend ${name}?</h2>
+        <p class="x-meta">They will be able to use Mukwano Arcade again, and can show up in Discover if they are otherwise visible.</p>
+        <div class="x-row2">
+          <button class="x-btn x-btn--main" id="mod-confirm" type="button">Confirm unsuspend</button>
+          <button class="x-btn" id="mod-cancel" type="button">Cancel</button>
+        </div>`;
+    }
+    return `<h2 id="menu-h">Unban ${name}?</h2>
+      <p class="x-meta">They will be able to use Mukwano Arcade again, and can show up in Discover if they are otherwise visible.</p>
+      <div class="x-row2">
+        <button class="x-btn x-btn--main" id="mod-confirm" type="button">Confirm unban</button>
+        <button class="x-btn" id="mod-cancel" type="button">Cancel</button>
+      </div>`;
   }
 
   function sectionBody(section, data) {
@@ -235,5 +325,5 @@
       <div class="x-admin-body" id="admin-body">${data.loading ? `<div class="x-panel"><p class="x-meta">Loading dashboard…</p></div>` : sectionBody(section, data)}</div>`;
   }
 
-  window.MK_ADMIN = { SECTIONS, render, profileSheet, esc, fallbackStats };
+  window.MK_ADMIN = { SECTIONS, render, profileSheet, confirmSheet, sanctionBadge, esc, fallbackStats };
 })();

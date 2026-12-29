@@ -32,11 +32,13 @@
           "Maybe we can meet for coffee somewhere public sometime?", "Webale! Talk soon 🙂"
         ];
         const LIMIT = 20;
-        const S = { email: "demo.user@gmail.com", user: null, photo: "", filter: { min: 18, max: 99, ver: false }, likesToday: 0, gold: false, seen: new Set(), matches: [], blocked: new Set(), chat: null, mode: "signup", draft: { gender: "", seek: "", ints: [] }, plan: "week", admin: false };
+        const S = { email: "demo.user@gmail.com", user: null, photo: "", filter: { min: 18, max: 99, ver: false }, likesToday: 0, gold: false, seen: new Set(), matches: [], blocked: new Set(), chat: null, mode: "signup", draft: { gender: "", seek: "", ints: [] }, plan: "week", admin: false, sanction: null };
         const DEMO_Q = new URLSearchParams(location.search);
         const DEMO_ADMIN = DEMO_Q.get("demo") === "admin";
         const DEMO_FALLBACK = DEMO_Q.get("fallback") === "1";
-        const ADMIN = { section: "overview", query: "" };
+        const DEMO_SUSPENDED = DEMO_Q.get("demo") === "suspended";
+        const DEMO_BANNED = DEMO_Q.get("demo") === "banned";
+        const ADMIN = { section: "overview", query: "", filter: "" };
 
         const initials = (n) => n.slice(0, 2).toUpperCase();
         const grad = (id) => GRADS[id % GRADS.length];
@@ -88,12 +90,33 @@
           if ($("admin-jump")) $("admin-jump").hidden = !S.admin;
           if ($("admin")) $("admin").hidden = true;
         }
+        function sanctionWhen(t) {
+          if (!t) return "";
+          const dt = new Date(t);
+          return Number.isNaN(dt.getTime()) ? "" : dt.toLocaleString("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
+        }
+        function renderSanctioned() {
+          const body = $("sanction-body");
+          if (!body) return;
+          const banned = S.sanction && S.sanction.status === "banned";
+          const until = sanctionWhen(S.sanction && S.sanction.until);
+          body.innerHTML = `<p class="x-rail-kicker">Mukwano Arcade</p>
+            <h2>${banned ? "Your account is banned" : "Your account is suspended"}</h2>
+            <p>${banned
+              ? "You cannot use Mukwano Arcade while this ban is in place. Your profile is hidden from other people."
+              : "You cannot use Mukwano Arcade until the suspension ends. Your profile is hidden from other people."}</p>
+            ${!banned && until ? `<p class="x-meta">Suspended until ${esc(until)}.</p>` : ""}
+            <p>If you think this is a mistake, write to <a href="mailto:mukwanoarcadeapp@gmail.com">mukwanoarcadeapp@gmail.com</a>.</p>
+            <button class="x-btn x-btn--main" id="sanction-logout" type="button">Sign out</button>`;
+          if ($("sanction-logout")) $("sanction-logout").onclick = demoSignOut;
+        }
         function show(v) {
+          if (S.sanction && (S.sanction.status === "suspended" || S.sanction.status === "banned") && v !== "welcome" && v !== "sanctioned") v = "sanctioned";
           if (v === "admin" && !S.admin) v = S.user ? "discover" : "welcome";
           document.querySelectorAll(".x-view").forEach((el) => el.classList.toggle("is-on", el.id === "v-" + v));
           const tabbed = TABS.includes(v) || v === "chat";
           $("tabs").hidden = !tabbed;
-          if ($("rail")) $("rail").hidden = !tabbed || v === "admin";
+          if ($("rail")) $("rail").hidden = !tabbed || v === "admin" || v === "sanctioned";
           document.body.classList.toggle("is-in-chat", v === "chat");
           document.querySelectorAll("[data-tab]").forEach((b) => b.toggleAttribute("aria-current", false));
           const cur = v === "chat" ? "matches" : v;
@@ -105,6 +128,7 @@
           if (v === "gold") renderGold();
           if (v === "profile") renderMe();
           if (v === "admin") renderAdminDemo();
+          if (v === "sanctioned") renderSanctioned();
           syncAdminNav();
           syncRail();
           window.scrollTo(0, 0);
@@ -143,7 +167,8 @@
           toast("Demo: pretending to sign in with Google…");
           setTimeout(() => {
             $("google-btn").disabled = false;
-            if (S.user) { toast("Welcome back, " + S.user.name); show(S.admin ? "admin" : "discover"); }
+            if (S.sanction) { show("sanctioned"); }
+            else if (S.user) { toast("Welcome back, " + S.user.name); show(S.admin ? "admin" : "discover"); }
             else show("setup");
           }, 700);
         };
@@ -577,6 +602,7 @@
         function demoLeave() {
           S.chat = null;
           S.admin = false;
+          S.sanction = null;
           if ($("rail")) $("rail").hidden = true;
           syncAdminNav();
           show("welcome");
@@ -594,6 +620,12 @@
         ["switch-acct", "switch-acct-nav"].forEach((id) => { if ($(id)) $(id).onclick = demoSwitchAccount; });
 
         function demoPhoto(url) { return url || "/profile-example.jpg"; }
+        const DEMO_USERS = [
+            { id: "u1", name: "Nakato", age: 24, gender: "Woman", town: "Kampala", verified: true, photo_url: "/profile-example.jpg", intent: "Long-term", created_at: "2026-12-20T10:00:00Z", last_activity: "2026-12-28T18:00:00Z", fake_reports: 0, hidden: false, open_reports: 0, seek: "Men", bio: "Rolex at midnight.", interests: ["Music", "Church", "Cooking"], swipe_count: 18, match_count: 2, message_count: 11, is_admin: false, sanction_kind: null, sanction_until: null, sanction_reason: null },
+            { id: "u2", name: "Okello", age: 31, gender: "Man", town: "Gulu", verified: false, photo_url: "/profile-example.jpg", intent: "Not sure yet", created_at: "2026-12-22T10:00:00Z", last_activity: "2026-12-27T09:00:00Z", fake_reports: 1, hidden: false, open_reports: 1, seek: "Women", bio: "Choir tenor.", interests: ["Music", "Tech"], swipe_count: 9, match_count: 1, message_count: 4, is_admin: false, sanction_kind: "suspend", sanction_until: "2027-01-05T09:00:00Z", sanction_reason: "Asked others for money" },
+            { id: "u3", name: "Achieng", age: 27, gender: "Woman", town: "Gulu", verified: false, photo_url: "/profile-example.jpg", intent: "Casual", created_at: "2026-12-10T10:00:00Z", last_activity: "2026-12-21T09:00:00Z", fake_reports: 3, hidden: true, open_reports: 3, seek: "Men", bio: "Teacher.", interests: ["Cooking"], swipe_count: 4, match_count: 0, message_count: 0, is_admin: false, sanction_kind: null, sanction_until: null, sanction_reason: null },
+            { id: "u4", name: "Ssebunya", age: 30, gender: "Man", town: "Wakiso", verified: false, photo_url: "/profile-example.jpg", intent: "Short-term", created_at: "2026-12-08T10:00:00Z", last_activity: "2026-12-18T09:00:00Z", fake_reports: 0, hidden: false, open_reports: 2, seek: "Women", bio: "Gym in the morning.", interests: ["Fitness"], swipe_count: 22, match_count: 1, message_count: 7, is_admin: false, sanction_kind: "ban", sanction_until: null, sanction_reason: "Repeated harassment" }
+          ];
         function demoAdminData() {
           const today = new Date();
           const series = Array.from({ length: 30 }, (_, i) => {
@@ -601,11 +633,12 @@
             const day = d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
             return { day, signups: [1, 0, 2, 1, 3, 2, 4, 1, 2, 0, 3, 5, 2, 1, 4, 2, 3, 1, 0, 2, 6, 3, 2, 4, 1, 3, 2, 5, 3, 4][i] };
           });
-          const users = [
-            { id: "u1", name: "Nakato", age: 24, gender: "Woman", town: "Kampala", verified: true, photo_url: "/profile-example.jpg", intent: "Long-term", created_at: "2026-12-20T10:00:00Z", last_activity: "2026-12-28T18:00:00Z", fake_reports: 0, hidden: false, open_reports: 0, seek: "Men", bio: "Rolex at midnight.", interests: ["Music", "Church", "Cooking"], swipe_count: 18, match_count: 2, message_count: 11 },
-            { id: "u2", name: "Okello", age: 31, gender: "Man", town: "Gulu", verified: false, photo_url: "/profile-example.jpg", intent: "Not sure yet", created_at: "2026-12-22T10:00:00Z", last_activity: "2026-12-27T09:00:00Z", fake_reports: 1, hidden: false, open_reports: 1, seek: "Women", bio: "Choir tenor.", interests: ["Music", "Tech"], swipe_count: 9, match_count: 1, message_count: 4 },
-            { id: "u3", name: "Achieng", age: 27, gender: "Woman", town: "Gulu", verified: false, photo_url: "/profile-example.jpg", intent: "Casual", created_at: "2026-12-10T10:00:00Z", last_activity: "2026-12-21T09:00:00Z", fake_reports: 3, hidden: true, open_reports: 3, seek: "Men", bio: "Teacher.", interests: ["Cooking"], swipe_count: 4, match_count: 0, message_count: 0 }
-          ].filter((u) => !ADMIN.query || (u.name + " " + u.town).toLowerCase().includes(ADMIN.query.toLowerCase()));
+          const users = DEMO_USERS.filter((u) => {
+            if (ADMIN.query && !(u.name + " " + u.town).toLowerCase().includes(ADMIN.query.toLowerCase())) return false;
+            if (ADMIN.filter === "suspended") return u.sanction_kind === "suspend";
+            if (ADMIN.filter === "banned") return u.sanction_kind === "ban";
+            return true;
+          });
           return {
             section: ADMIN.section,
             adminName: (S.user && S.user.name) || "Amina",
@@ -632,6 +665,8 @@
             ],
             users,
             userQuery: ADMIN.query,
+            userFilter: ADMIN.filter,
+            moderationReady: !DEMO_FALLBACK,
             plansQueue: [{ kind: "plan", id: 3, author_name: "Wasswa", body: "Lake sunset walk · Entebbe" }],
             prompt: { question: "Where's the best Rolex in Kampala?" },
             demoUsers: users
@@ -646,18 +681,57 @@
           if ($("admin-open-app")) $("admin-open-app").onclick = () => show("discover");
           if ($("admin-user-search")) $("admin-user-search").onclick = () => { ADMIN.query = ($("admin-user-q").value || "").trim(); renderAdminDemo(); };
           if ($("admin-user-q")) $("admin-user-q").onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); ADMIN.query = ($("admin-user-q").value || "").trim(); renderAdminDemo(); } };
+          root.querySelectorAll("[data-user-filter]").forEach((b) => (b.onclick = () => { ADMIN.filter = b.dataset.userFilter || ""; renderAdminDemo(); }));
           root.querySelectorAll("[data-vok],[data-vno],[data-revoke],[data-restore],[data-verify],[data-close],[data-plans-rm]").forEach((b) => (b.onclick = () => toast("Demo: this action stays on the live admin account")));
           if ($("admin-prompt-save")) $("admin-prompt-save").onclick = () => toast("Demo: question publish stays on the live admin account");
           root.querySelectorAll("[data-user]").forEach((b) => (b.onclick = () => {
-            const saved = ADMIN.query; ADMIN.query = "";
-            const u = demoAdminData().users.find((x) => x.id === b.dataset.user);
-            ADMIN.query = saved;
+            const u = DEMO_USERS.find((x) => x.id === b.dataset.user);
             if (!u) { toast("Profile not found"); return; }
             $("menu-body").innerHTML = window.MK_ADMIN.profileSheet(u, demoPhoto);
             overlayOn("o-menu");
             $("menu-body").querySelectorAll("[data-verify],[data-restore]").forEach((x) => (x.onclick = () => toast("Demo: this action stays on the live admin account")));
+            bindDemoModeration($("menu-body"));
             if ($("admin-prof-close")) $("admin-prof-close").onclick = closeMenu;
           }));
+          bindDemoModeration(root);
+        }
+        function bindDemoModeration(root) {
+          if (!root || !window.MK_ADMIN) return;
+          const openConfirm = (kind, uid) => {
+            const u = DEMO_USERS.find((x) => x.id === uid);
+            if (!u) return;
+            $("menu-body").innerHTML = window.MK_ADMIN.confirmSheet(kind, u);
+            overlayOn("o-menu");
+            if ($("mod-cancel")) $("mod-cancel").onclick = closeMenu;
+            if ($("mod-confirm")) $("mod-confirm").onclick = () => {
+              const reason = (($("mod-reason") && $("mod-reason").value) || "").trim();
+              const days = +(($("mod-days") && $("mod-days").value) || 7);
+              if ((kind === "suspend" || kind === "ban") && reason.length < 3) {
+                if ($("mod-err")) $("mod-err").textContent = "Write a short reason, at least 3 characters.";
+                return;
+              }
+              if (kind === "suspend") {
+                u.sanction_kind = "suspend";
+                u.sanction_until = new Date(Date.now() + days * 86400000).toISOString();
+                u.sanction_reason = reason;
+              } else if (kind === "ban") {
+                u.sanction_kind = "ban";
+                u.sanction_until = null;
+                u.sanction_reason = reason;
+              } else {
+                u.sanction_kind = null;
+                u.sanction_until = null;
+                u.sanction_reason = null;
+              }
+              closeMenu();
+              toast(kind === "suspend" ? "Suspended" : kind === "ban" ? "Banned" : kind === "unsuspend" ? "Unsuspended" : "Unbanned");
+              renderAdminDemo();
+            };
+          };
+          root.querySelectorAll("[data-suspend]").forEach((b) => (b.onclick = () => openConfirm("suspend", b.dataset.suspend)));
+          root.querySelectorAll("[data-ban]").forEach((b) => (b.onclick = () => openConfirm("ban", b.dataset.ban)));
+          root.querySelectorAll("[data-unsuspend]").forEach((b) => (b.onclick = () => openConfirm("unsuspend", b.dataset.unsuspend)));
+          root.querySelectorAll("[data-unban]").forEach((b) => (b.onclick = () => openConfirm("unban", b.dataset.unban)));
         }
         function startDemoAdmin() {
           S.admin = true;
@@ -665,6 +739,15 @@
           S.user = { name: "Amina", birthdate: "1994-04-12", town: "Kampala", gender: "Woman", seek: "Men", bio: "Demo admin", ints: ["Music", "Church", "Travel"] };
           syncAdminNav();
           show(DEMO_Q.get("open") === "admin" ? "admin" : "admin");
+        }
+        function startDemoSanction(kind) {
+          S.admin = false;
+          S.email = "demo.user@gmail.com";
+          S.user = { name: "Okello", birthdate: "1995-03-02", town: "Gulu", gender: "Man", seek: "Women", bio: "Demo", ints: ["Music", "Tech", "Travel"] };
+          S.sanction = kind === "banned"
+            ? { status: "banned", until: null }
+            : { status: "suspended", until: "2027-01-05T09:00:00Z" };
+          show("sanctioned");
         }
 
         document.addEventListener("keydown", (e) => {
@@ -694,4 +777,6 @@
           });
         }
         if (DEMO_ADMIN) startDemoAdmin();
+        else if (DEMO_SUSPENDED) startDemoSanction("suspended");
+        else if (DEMO_BANNED) startDemoSanction("banned");
       })();

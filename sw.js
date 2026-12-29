@@ -1,6 +1,6 @@
 // Mukwano Arcade service worker: makes the app installable, quick to open on slow data, and shows push alerts.
 // Only caches this site's own files. Never touches Supabase or Google (accounts, chats, photos).
-const CACHE = "mukwano-v13";
+const CACHE = "mukwano-v14";
 const SHELL = ["/", "/index.html", "/hark.css", "/hark-hero.css", "/hark.js", "/boot.js", "/boot-auth.js", "/nav-back.js", "/admin-ui.js", "/app.js", "/demo.js",
   "/towns-data.js", "/towns.js", "/hero.jpg", "/icon-192.png", "/terms", "/privacy", "/safety"];
 
