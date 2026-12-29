@@ -200,6 +200,13 @@
       .x-nophoto { border-radius: var(--r-l); padding: 14px 16px; background: var(--x-gold-soft); display: flex; flex-direction: column; gap: 8px; }
       .x-admin-item { display: flex; flex-direction: column; gap: 6px; padding: 10px 0; border-bottom: 1px solid var(--stroke-secondary); }
       .x-admin-item .x-row2 .x-btn { min-height: 36px; padding: 4px 10px; font: var(--type-small); }
+      .x-admin-nav button[aria-pressed="true"] { background: var(--x-btn); border-color: var(--x-btn); color: var(--x-on-red); }
+      .x-mod-badge { display: inline-flex; align-items: center; border-radius: var(--r-pill); padding: 2px 8px; font: var(--type-tag); vertical-align: middle; }
+      .x-mod-badge--suspend { background: var(--x-gold-soft); color: var(--x-red); }
+      .x-mod-badge--ban { background: var(--x-btn); color: var(--x-on-red); }
+      .x-sanction { display: flex; flex-direction: column; gap: 14px; max-width: 440px; margin: 24px auto; padding: 8px 4px 24px; }
+      .x-sanction h2 { margin: 0; font: var(--type-heading); }
+      .x-sanction p { margin: 0; }
       .x-err { color: var(--fill-system-red); font: var(--type-small); margin: 0; min-height: 18px; }
       .x-hint { background: var(--x-gold-soft); border-radius: var(--r-s); padding: 10px 12px; font: var(--type-small); margin: 0; }
       .x-seg { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 6px; }
@@ -923,6 +930,11 @@
         <!-- 8 Admin dashboard (staff only) -->
         <section class="x-view" id="v-admin" aria-label="Admin dashboard">
           <div id="admin-dash"></div>
+        </section>
+
+        <!-- 8b Suspended or banned account -->
+        <section class="x-view" id="v-sanctioned" aria-label="Account status">
+          <div class="x-sanction" id="sanction-body"></div>
         </section>
 
         <!-- 9 Profile -->

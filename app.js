@@ -59,7 +59,7 @@ const PHOTO_TYPES = {
 };
 const PHOTO_EXT = /\.(jpe?g|png|webp|heic|heif)$/i;
 const PHOTO_MAX = 15 * 1024 * 1024; // raw limit; photos are shrunk to a ~1 MB JPEG before upload
-const S = { email: "", uid: null, me: null, admin: false, photoFile: null, filter: loadFilter(), gold: false, deck: [], matches: [], chat: null, chatSub: null, mode: "signup", draft: { gender: "", seek: "", intent: "", ints: [] }, plan: "week" };
+const S = { email: "", uid: null, me: null, admin: false, photoFile: null, filter: loadFilter(), gold: false, deck: [], matches: [], chat: null, chatSub: null, mode: "signup", draft: { gender: "", seek: "", intent: "", ints: [] }, plan: "week", sanction: null };
 
 // Where a push alert or link wants to land (?open=chat&m=12 / matches / admin). Read before the URL is cleaned.
 const OPEN = (() => { const q = new URLSearchParams(location.search); return { open: q.get("open"), m: q.get("m"), p: q.get("p") }; })();
@@ -120,7 +120,7 @@ document.querySelectorAll("[data-mode-note]").forEach((el) => (el.textContent = 
 
 /* ---------- navigation ---------- */
 const TABS = ["discover", "matches", "plans", "gold", "profile", "admin"];
-const ADMIN = { section: "overview", query: "", fallback: false, loading: false };
+const ADMIN = { section: "overview", query: "", filter: "", fallback: false, loading: false, moderationReady: false };
 function finishBoot() {
   if (window.MK_BOOT) window.MK_BOOT.done();
   else document.documentElement.classList.remove("mk-boot", "mk-boot-fail", "mk-boot-slow");
@@ -131,12 +131,33 @@ function syncAdminNav() {
   if ($("admin-jump")) $("admin-jump").hidden = !S.admin;
   if ($("admin")) $("admin").hidden = true;
 }
+function sanctionWhen(t) {
+  if (!t) return "";
+  const dt = new Date(t);
+  return Number.isNaN(dt.getTime()) ? "" : dt.toLocaleString("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
+}
+function renderSanctioned() {
+  const body = $("sanction-body");
+  if (!body) return;
+  const banned = S.sanction && S.sanction.status === "banned";
+  const until = sanctionWhen(S.sanction && S.sanction.until);
+  body.innerHTML = `<p class="x-rail-kicker">Mukwano Arcade</p>
+    <h2>${banned ? "Your account is banned" : "Your account is suspended"}</h2>
+    <p>${banned
+      ? "You cannot use Mukwano Arcade while this ban is in place. Your profile is hidden from other people."
+      : "You cannot use Mukwano Arcade until the suspension ends. Your profile is hidden from other people."}</p>
+    ${!banned && until ? `<p class="x-meta">Suspended until ${esc(until)}.</p>` : ""}
+    <p>If you think this is a mistake, write to <a href="mailto:mukwanoarcadeapp@gmail.com">mukwanoarcadeapp@gmail.com</a>.</p>
+    <button class="x-btn x-btn--main" id="sanction-logout" type="button">Sign out</button>`;
+  if ($("sanction-logout")) $("sanction-logout").onclick = () => signOutNow($("sanction-logout"));
+}
 function show(v) {
+  if (S.sanction && (S.sanction.status === "suspended" || S.sanction.status === "banned") && v !== "welcome" && v !== "sanctioned") v = "sanctioned";
   if (v === "admin" && !S.admin) v = S.me ? "discover" : "welcome";
   document.querySelectorAll(".x-view").forEach((el) => el.classList.toggle("is-on", el.id === "v-" + v));
   const tabbed = TABS.includes(v) || v === "chat";
   $("tabs").hidden = !tabbed;
-  if ($("rail")) $("rail").hidden = !tabbed || v === "admin";
+  if ($("rail")) $("rail").hidden = !tabbed || v === "admin" || v === "sanctioned";
   document.body.classList.toggle("is-in-chat", v === "chat");
   document.body.classList.toggle("is-admin-dash", v === "admin");
   document.querySelectorAll("[data-tab]").forEach((b) => b.removeAttribute("aria-current"));
@@ -150,6 +171,7 @@ function show(v) {
   if (v === "gold") renderGold();
   if (v === "profile") renderMe();
   if (v === "admin") renderAdmin();
+  if (v === "sanctioned") renderSanctioned();
   syncAdminNav();
   syncRail();
   window.scrollTo(0, 0);
@@ -237,14 +259,26 @@ async function afterSignIn(user) {
     return;
   }
   S.me = prof;
-  await Promise.all([withTimeout(refreshGold(), 8000), withTimeout(refreshAdmin(), 8000)]);
+  await Promise.all([withTimeout(refreshGold(), 8000), withTimeout(refreshAdmin(), 8000), withTimeout(refreshSanction(), 8000)]);
   if (signedInAs !== user.id) return;
+  if (S.sanction && (S.sanction.status === "suspended" || S.sanction.status === "banned")) {
+    show("sanctioned");
+    OPEN.open = null;
+    return;
+  }
   toast("Welcome, " + prof.name);
   signedInExtras();
   syncRail();
   syncAdminNav();
   if (!routeOpen(OPEN)) show(S.admin ? "admin" : "discover");
   OPEN.open = null;
+}
+async function refreshSanction() {
+  S.sanction = null;
+  const { data, error } = await sb.rpc("my_account_status");
+  if (error) return; // migration not applied yet, or a temporary error: keep the normal app
+  const row = Array.isArray(data) ? data[0] : data;
+  if (row && (row.status === "suspended" || row.status === "banned")) S.sanction = row;
 }
 // After sign-in: live unread badge, and offer alerts (a card, never an automatic permission prompt)
 function signedInExtras() {
@@ -260,8 +294,8 @@ function resetState() {
   $("alerts-ask").hidden = true;
   if ($("rail")) $("rail").hidden = true;
   signedInAs = null;
-  Object.assign(S, { uid: null, email: "", me: null, gold: false, admin: false, chat: null, deck: [], matches: [], likes: [], photoFile: null });
-  ADMIN.section = "overview"; ADMIN.query = ""; ADMIN.fallback = false;
+  Object.assign(S, { uid: null, email: "", me: null, gold: false, admin: false, chat: null, deck: [], matches: [], likes: [], photoFile: null, sanction: null });
+  ADMIN.section = "overview"; ADMIN.query = ""; ADMIN.filter = ""; ADMIN.fallback = false; ADMIN.moderationReady = false;
   syncAdminNav();
 }
 // INITIAL_SESSION fires on load (including right after the Google redirect), SIGNED_IN on a new login.
@@ -1565,6 +1599,7 @@ function bindAdminActions(root) {
     toast(e ? e.message : "Marked reviewed"); renderAdmin();
   }));
   root.querySelectorAll("[data-user]").forEach((b) => (b.onclick = () => openAdminUser(b.dataset.user)));
+  bindModerationActions(root);
   if ($("admin-prompt-save") && root.contains($("admin-prompt-save"))) $("admin-prompt-save").onclick = async () => {
     const q = ($("admin-prompt-q").value || "").trim();
     const { error: e } = await sb.rpc("admin_publish_prompt", { p_question: q });
@@ -1584,7 +1619,7 @@ async function renderAdmin() {
     sb.rpc("admin_verifications"), sb.rpc("admin_hidden"), sb.rpc("admin_intent_counts"), sb.rpc("admin_auto_approvals"),
     sb.rpc("admin_plans_queue"), sb.rpc("plans_current_prompt"),
     sb.rpc("admin_dashboard_stats"), sb.rpc("admin_signup_series", { p_days: 30 }),
-    sb.rpc("admin_list_users", { p_query: ADMIN.query, p_limit: 40, p_offset: 0 })
+    sb.rpc("admin_list_users", { p_query: ADMIN.query, p_limit: 40, p_offset: 0, p_filter: ADMIN.filter })
   ].map((p) => withTimeout(p)));
   const queue = vq || [], hidden = hid || [], autos = aa || [];
   const alertsOn = !!(await currentSub());
@@ -1599,6 +1634,16 @@ async function renderAdmin() {
     $("admin-retry").onclick = renderAdmin;
     return;
   }
+  if (usersRes && usersRes.error) {
+    const retryUsers = await withTimeout(sb.rpc("admin_list_users", { p_query: ADMIN.query, p_limit: 40, p_offset: 0 }));
+    if (!retryUsers.error) {
+      usersRes.data = retryUsers.data;
+      usersRes.error = null;
+      ADMIN.moderationReady = false;
+    }
+  } else {
+    ADMIN.moderationReady = true;
+  }
   ADMIN.fallback = rpcMissing(statsRes && statsRes.error) || rpcMissing(usersRes && usersRes.error);
   const statsRow = statsRes && statsRes.data && (Array.isArray(statsRes.data) ? statsRes.data[0] : statsRes.data);
   window.MK_ADMIN.render(root, {
@@ -1612,6 +1657,8 @@ async function renderAdmin() {
     reports: data || [],
     users: (usersRes && usersRes.data) || [],
     userQuery: ADMIN.query,
+    userFilter: ADMIN.filter,
+    moderationReady: ADMIN.moderationReady,
     plansQueue: pq || [],
     prompt: curPrompt && curPrompt[0]
   });
@@ -1619,7 +1666,60 @@ async function renderAdmin() {
   if ($("admin-open-app")) $("admin-open-app").onclick = () => show("discover");
   if ($("admin-user-search")) $("admin-user-search").onclick = () => { ADMIN.query = ($("admin-user-q").value || "").trim(); renderAdmin(); };
   if ($("admin-user-q")) $("admin-user-q").onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); ADMIN.query = ($("admin-user-q").value || "").trim(); renderAdmin(); } };
+  root.querySelectorAll("[data-user-filter]").forEach((b) => (b.onclick = () => { ADMIN.filter = b.dataset.userFilter || ""; renderAdmin(); }));
   bindAdminActions(root);
+}
+function moderationErr(err) {
+  const m = ((err && err.message) || "") + " " + ((err && err.hint) || "");
+  if (/CANNOT_SANCTION_ADMIN/.test(m)) return "Staff accounts cannot be suspended or banned.";
+  if (/ALREADY_BANNED/.test(m)) return "This person is already banned.";
+  if (/BAD_REASON/.test(m)) return "Write a short reason, at least 3 characters.";
+  if (/BAD_DURATION/.test(m)) return "Pick 1, 3, 7, or 30 days.";
+  if (/NOT_SUSPENDED/.test(m)) return "This person is not suspended.";
+  if (/NOT_BANNED/.test(m)) return "This person is not banned.";
+  if (rpcMissing(err)) return "Suspend and ban need the latest database update.";
+  return (err && err.message) || "Something went wrong.";
+}
+function bindModerationActions(root) {
+  if (!root || !window.MK_ADMIN) return;
+  const openConfirm = (kind, uid) => {
+    const start = async () => {
+      let u = { id: uid, name: "this person" };
+      const { data } = await withTimeout(sb.rpc("admin_user_profile", { p_id: uid }));
+      if (data) u = Array.isArray(data) ? data[0] : data;
+      $("menu-body").innerHTML = window.MK_ADMIN.confirmSheet(kind, u);
+      overlayOn("o-menu");
+      if ($("mod-cancel")) $("mod-cancel").onclick = closeMenu;
+      if ($("mod-confirm")) $("mod-confirm").onclick = async () => {
+        const reason = (($("mod-reason") && $("mod-reason").value) || "").trim();
+        const days = +(($("mod-days") && $("mod-days").value) || 7);
+        if ((kind === "suspend" || kind === "ban") && reason.length < 3) {
+          if ($("mod-err")) $("mod-err").textContent = "Write a short reason, at least 3 characters.";
+          return;
+        }
+        busy($("mod-confirm"), true, "Saving…");
+        let error = null;
+        if (kind === "suspend") ({ error } = await withTimeout(sb.rpc("admin_suspend_user", { p_id: uid, p_days: days, p_reason: reason })));
+        else if (kind === "ban") ({ error } = await withTimeout(sb.rpc("admin_ban_user", { p_id: uid, p_reason: reason })));
+        else if (kind === "unsuspend") ({ error } = await withTimeout(sb.rpc("admin_unsuspend_user", { p_id: uid })));
+        else ({ error } = await withTimeout(sb.rpc("admin_unban_user", { p_id: uid })));
+        busy($("mod-confirm"), false);
+        if (error) {
+          if ($("mod-err")) $("mod-err").textContent = moderationErr(error);
+          else toast(moderationErr(error));
+          return;
+        }
+        closeMenu();
+        toast(kind === "suspend" ? "Suspended" : kind === "ban" ? "Banned" : kind === "unsuspend" ? "Unsuspended" : "Unbanned");
+        renderAdmin();
+      };
+    };
+    start();
+  };
+  root.querySelectorAll("[data-suspend]").forEach((b) => (b.onclick = () => openConfirm("suspend", b.dataset.suspend)));
+  root.querySelectorAll("[data-ban]").forEach((b) => (b.onclick = () => openConfirm("ban", b.dataset.ban)));
+  root.querySelectorAll("[data-unsuspend]").forEach((b) => (b.onclick = () => openConfirm("unsuspend", b.dataset.unsuspend)));
+  root.querySelectorAll("[data-unban]").forEach((b) => (b.onclick = () => openConfirm("unban", b.dataset.unban)));
 }
 
 const SWITCH_SLOW_MS = window.MK_SWITCH_SLOW_MS || 1500;
