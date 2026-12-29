@@ -12,3 +12,5 @@ Add these GitHub Actions repository secrets before the first deploy:
 The `supabase/functions/notify/` directory holds the source of the live `notify` Supabase Edge Function. It is deployed with `verify_jwt: false` and reads credentials from Supabase Edge Function secrets.
 
 Plans (weekly prompt + Kampala meetups) needs `supabase/migrations/20261228_plans_social.sql` applied in the Supabase SQL editor before the matching site deploy. After that SQL is applied, redeploy the `notify` Edge Function so it accepts the new `prompt` and `plan_join` push types. The deploy workflow does not publish files under `supabase/`.
+
+The admin dashboard stats and user lookup need `supabase/migrations/20261229_admin_dashboard.sql` applied in the Supabase SQL editor. The site still works if that file is not applied yet: existing verification and report queues keep loading, and the dashboard shows a fallback until the new RPCs exist.

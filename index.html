@@ -166,6 +166,30 @@
       .x-filter select { min-height: 36px; border-radius: var(--r-s); border: 1px solid var(--stroke-primary); background: var(--fill-tertiary); color: var(--text-primary); padding: 4px 8px; }
       .x-filter { flex-wrap: wrap; }
       #admin:not([hidden]) { display: flex; flex-direction: column; gap: 16px; }
+      #admin-dash { display: flex; flex-direction: column; gap: 16px; }
+      .x-admin-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+      .x-admin-head h2 { margin: 0; font: var(--type-heading); }
+      .x-admin-head .x-btn { width: auto; flex: none; min-width: 132px; }
+      .x-admin-nav { display: flex; flex-wrap: wrap; gap: 8px; padding-bottom: 2px; }
+      .x-admin-nav button {
+        min-height: 40px; border-radius: var(--r-pill); border: 1px solid var(--stroke-primary);
+        background: transparent; color: var(--text-primary); font: var(--type-label); cursor: pointer; padding: 0 14px; white-space: nowrap;
+      }
+      .x-admin-nav button[aria-selected="true"] { background: var(--x-btn); border-color: var(--x-btn); color: var(--x-on-red); }
+      .x-admin-stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+      .x-admin-stat {
+        display: flex; flex-direction: column; gap: 4px; padding: 14px 14px 12px;
+        border-radius: var(--r-l); background: var(--x-warm-wash); border: 1px solid var(--x-card-line);
+      }
+      .x-admin-stat__k { margin: 0; font: var(--type-tag); letter-spacing: .04em; text-transform: uppercase; color: var(--text-secondary); }
+      .x-admin-stat__v { margin: 0; font: var(--type-title); color: var(--x-red); }
+      .x-admin-chart { width: 100%; height: auto; display: block; }
+      .x-admin-chart rect { fill: var(--x-btn); }
+      .x-admin-chart text { fill: var(--text-secondary); font: 11px var(--sans); }
+      .x-admin-body { display: flex; flex-direction: column; gap: 16px; }
+      .x-admin-profile { display: flex; flex-direction: column; gap: 10px; }
+      .x-admin-profile h2 { margin: 0; }
+      .x-admin-jump { display: flex; flex-direction: column; gap: 8px; }
       .x-vonly { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; min-height: 36px; cursor: pointer; }
       .x-vonly input { width: 18px; height: 18px; accent-color: var(--x-red); }
       .x-pose { font: var(--type-heading); margin: 0; }
@@ -330,6 +354,9 @@
         display: grid; grid-template-columns: repeat(4, 1fr); background: var(--mat-agent); backdrop-filter: var(--hark-blur);
         border-top: 1px solid var(--stroke-primary); padding: 6px 6px calc(6px + env(safe-area-inset-bottom)); z-index: 5; box-sizing: border-box;
       }
+      .x-tabs.is-admin { grid-template-columns: repeat(5, 1fr); }
+      .x-tabs [data-tab="admin"] { display: none; }
+      .x-tabs.is-admin [data-tab="admin"] { display: flex; }
       .x-tabs[hidden] { display: none; }
       .x-tabs button { min-height: 56px; background: none; border: 0; color: var(--text-secondary); font: var(--type-tag); cursor: pointer; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; border-radius: var(--r-s); white-space: nowrap; padding: 0 2px; }
       .x-tabs button span { font-size: 20px; line-height: 1; }
@@ -401,12 +428,15 @@
         .x-empty-card { background: var(--x-card); box-shadow: var(--x-card-shadow); padding: 32px 28px 24px; }
         .x-sheet { max-width: 440px; }
         .x-sheet.x-sheet--profile { max-width: 520px; }
+        .x-admin-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
       }
       @media (min-width: 1100px) {
         .page:has(.x-tabs:not([hidden])) { max-width: 1360px; }
         .x-app:has(.x-tabs:not([hidden])) { max-width: 1320px; grid-template-columns: 228px minmax(0, 1fr) 268px; }
         .x-rail:not([hidden]) { display: flex; flex-direction: column; gap: 12px; grid-column: 3; grid-row: 1; position: sticky; top: 12px; }
         .x-app:has(#rail:not([hidden])) .x-counter { display: none; }
+        .x-app:has(#v-admin.is-on) { grid-template-columns: 228px minmax(0, 1fr); max-width: 1200px; }
+        .x-admin-stats { grid-template-columns: repeat(4, minmax(0, 1fr)); }
       }
       /* pre-launch: alerts, unread, offline, retry, verify gate, safety */
       .x-offline { position: sticky; top: 0; z-index: 30; background: #3a2f14; color: #f7ecd0; text-align: center; font: var(--type-small); padding: 8px 12px; }
@@ -583,6 +613,7 @@
       :root[data-wall="tint"] #v-chat .x-chat { background: var(--x-wall-tint); }
       :root[data-wall="plain"] #v-chat .x-chat { background: var(--x-warm-wash); background-image: none; }
       #v-chat .x-plan-chat, .x-plan-chat { background: transparent; background-image: none; }
+      :root[data-mode="midnight"] .x-admin-stat { background: #111111; border-color: #4a4a50; }
       :root[data-mode="midnight"] .x-card,
       :root[data-mode="midnight"] .x-panel,
       :root[data-mode="midnight"] .x-rail-card,
@@ -889,7 +920,12 @@
           <div id="gold-body"></div>
         </section>
 
-        <!-- 8 Profile -->
+        <!-- 8 Admin dashboard (staff only) -->
+        <section class="x-view" id="v-admin" aria-label="Admin dashboard">
+          <div id="admin-dash"></div>
+        </section>
+
+        <!-- 9 Profile -->
         <section class="x-view" id="v-profile" aria-label="Profile">
           <div class="x-top"><h2>Your profile</h2></div>
           <div class="x-acct-actions" id="profile-acct">
@@ -943,6 +979,11 @@
             <input class="x-file-hidden" type="file" id="p-photo" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.jpg,.jpeg,.png,.webp,.heic,.heif" />
           </div>
           <div id="admin" hidden></div>
+          <div class="x-panel x-admin-jump" id="admin-jump" hidden>
+            <h3>Admin</h3>
+            <p class="x-meta">Open the control panel for stats, verifications, reports, and users.</p>
+            <button class="x-btn x-btn--main" type="button" data-view="admin">Open admin dashboard</button>
+          </div>
           <div class="x-panel">
             <h3>Stay safe</h3>
             <ul class="checklist">
@@ -965,6 +1006,7 @@
         </section>
 
         <nav class="x-tabs" id="tabs" aria-label="App" hidden>
+          <button data-tab="admin"><span aria-hidden="true">▣</span>Admin</button>
           <button data-tab="discover"><span aria-hidden="true">♥</span>Discover</button>
           <button data-tab="matches"><span aria-hidden="true">✉</span>Matches<b class="x-count" data-badge="matches" hidden></b></button>
           <button data-tab="plans"><span aria-hidden="true">☰</span>Plans</button>
@@ -1063,6 +1105,7 @@
     <script src="towns-data.js"></script>
     <script src="towns.js"></script>
     <script src="nav-back.js"></script>
+    <script src="admin-ui.js"></script>
     <script src="boot.js"></script>
   <!-- Cloudflare Pages Analytics --><script defer src='https://static.cloudflareinsights.com/beacon.min.js' data-cf-beacon='{"token": "bf69a30563dc408582928646e0869fc2"}'></script><!-- Cloudflare Pages Analytics --></body>
 </html>
