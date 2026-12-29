@@ -32,7 +32,11 @@
           "Maybe we can meet for coffee somewhere public sometime?", "Webale! Talk soon 🙂"
         ];
         const LIMIT = 20;
-        const S = { email: "demo.user@gmail.com", user: null, photo: "", filter: { min: 18, max: 99, ver: false }, likesToday: 0, gold: false, seen: new Set(), matches: [], blocked: new Set(), chat: null, mode: "signup", draft: { gender: "", seek: "", ints: [] }, plan: "week" };
+        const S = { email: "demo.user@gmail.com", user: null, photo: "", filter: { min: 18, max: 99, ver: false }, likesToday: 0, gold: false, seen: new Set(), matches: [], blocked: new Set(), chat: null, mode: "signup", draft: { gender: "", seek: "", ints: [] }, plan: "week", admin: false };
+        const DEMO_Q = new URLSearchParams(location.search);
+        const DEMO_ADMIN = DEMO_Q.get("demo") === "admin";
+        const DEMO_FALLBACK = DEMO_Q.get("fallback") === "1";
+        const ADMIN = { section: "overview", query: "" };
 
         const initials = (n) => n.slice(0, 2).toUpperCase();
         const grad = (id) => GRADS[id % GRADS.length];
@@ -77,12 +81,19 @@
         }
         function toast(t) { const el = $("toast"); el.textContent = t; el.classList.add("is-on"); clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.remove("is-on"), 2200); }
 
-        const TABS = ["discover", "matches", "plans", "gold", "profile"];
+        const TABS = ["discover", "matches", "plans", "gold", "profile", "admin"];
+        function syncAdminNav() {
+          const tabs = $("tabs");
+          if (tabs) tabs.classList.toggle("is-admin", !!S.admin);
+          if ($("admin-jump")) $("admin-jump").hidden = !S.admin;
+          if ($("admin")) $("admin").hidden = true;
+        }
         function show(v) {
+          if (v === "admin" && !S.admin) v = S.user ? "discover" : "welcome";
           document.querySelectorAll(".x-view").forEach((el) => el.classList.toggle("is-on", el.id === "v-" + v));
           const tabbed = TABS.includes(v) || v === "chat";
           $("tabs").hidden = !tabbed;
-          if ($("rail")) $("rail").hidden = !tabbed;
+          if ($("rail")) $("rail").hidden = !tabbed || v === "admin";
           document.body.classList.toggle("is-in-chat", v === "chat");
           document.querySelectorAll("[data-tab]").forEach((b) => b.toggleAttribute("aria-current", false));
           const cur = v === "chat" ? "matches" : v;
@@ -93,6 +104,8 @@
           if (v === "plans") renderPlans();
           if (v === "gold") renderGold();
           if (v === "profile") renderMe();
+          if (v === "admin") renderAdminDemo();
+          syncAdminNav();
           syncRail();
           window.scrollTo(0, 0);
           if (window.MK_NAV) window.MK_NAV.afterShow(v);
@@ -130,7 +143,7 @@
           toast("Demo: pretending to sign in with Google…");
           setTimeout(() => {
             $("google-btn").disabled = false;
-            if (S.user) { toast("Welcome back, " + S.user.name); show("discover"); }
+            if (S.user) { toast("Welcome back, " + S.user.name); show(S.admin ? "admin" : "discover"); }
             else show("setup");
           }, 700);
         };
@@ -563,7 +576,9 @@
         $("del-go").onclick = () => { overlayOff("o-del"); toast("Demo: account deletion only works on the live app"); };
         function demoLeave() {
           S.chat = null;
+          S.admin = false;
           if ($("rail")) $("rail").hidden = true;
+          syncAdminNav();
           show("welcome");
         }
         function demoSignOut() {
@@ -577,6 +592,80 @@
         }
         ["logout", "logout-nav"].forEach((id) => { if ($(id)) $(id).onclick = demoSignOut; });
         ["switch-acct", "switch-acct-nav"].forEach((id) => { if ($(id)) $(id).onclick = demoSwitchAccount; });
+
+        function demoPhoto(url) { return url || "/profile-example.jpg"; }
+        function demoAdminData() {
+          const today = new Date();
+          const series = Array.from({ length: 30 }, (_, i) => {
+            const d = new Date(today); d.setDate(today.getDate() - (29 - i));
+            const day = d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+            return { day, signups: [1, 0, 2, 1, 3, 2, 4, 1, 2, 0, 3, 5, 2, 1, 4, 2, 3, 1, 0, 2, 6, 3, 2, 4, 1, 3, 2, 5, 3, 4][i] };
+          });
+          const users = [
+            { id: "u1", name: "Nakato", age: 24, gender: "Woman", town: "Kampala", verified: true, photo_url: "/profile-example.jpg", intent: "Long-term", created_at: "2026-12-20T10:00:00Z", last_activity: "2026-12-28T18:00:00Z", fake_reports: 0, hidden: false, open_reports: 0, seek: "Men", bio: "Rolex at midnight.", interests: ["Music", "Church", "Cooking"], swipe_count: 18, match_count: 2, message_count: 11 },
+            { id: "u2", name: "Okello", age: 31, gender: "Man", town: "Gulu", verified: false, photo_url: "/profile-example.jpg", intent: "Not sure yet", created_at: "2026-12-22T10:00:00Z", last_activity: "2026-12-27T09:00:00Z", fake_reports: 1, hidden: false, open_reports: 1, seek: "Women", bio: "Choir tenor.", interests: ["Music", "Tech"], swipe_count: 9, match_count: 1, message_count: 4 },
+            { id: "u3", name: "Achieng", age: 27, gender: "Woman", town: "Gulu", verified: false, photo_url: "/profile-example.jpg", intent: "Casual", created_at: "2026-12-10T10:00:00Z", last_activity: "2026-12-21T09:00:00Z", fake_reports: 3, hidden: true, open_reports: 3, seek: "Men", bio: "Teacher.", interests: ["Cooking"], swipe_count: 4, match_count: 0, message_count: 0 }
+          ].filter((u) => !ADMIN.query || (u.name + " " + u.town).toLowerCase().includes(ADMIN.query.toLowerCase()));
+          return {
+            section: ADMIN.section,
+            adminName: (S.user && S.user.name) || "Amina",
+            fallback: DEMO_FALLBACK,
+            stats: { total_users: 48, signups_today: 4, signups_7d: 17, signups_30d: 41, active_7d: 22, active_30d: 35, matches: 19, messages: 126, pending_verifications: 2, open_reports: 2, open_plans: 1, verified_users: 29, hidden_users: 1 },
+            series,
+            intents: [
+              { intent: "Long-term", gender: "Woman", people: 12 }, { intent: "Long-term", gender: "Man", people: 10 },
+              { intent: "Short-term", gender: "Woman", people: 4 }, { intent: "Casual", gender: "Man", people: 5 },
+              { intent: "Not sure yet", gender: "Woman", people: 6 }, { intent: "Not chosen", gender: "Man", people: 3 }
+            ],
+            queue: [
+              { id: 11, name: "Nambi", age: 23, pose: "Smile with a peace sign", photo_url: "/profile-example.jpg", selfie_path: "nambi", submitted_at: new Date(Date.now() - 5 * 3600000).toISOString() },
+              { id: 12, name: "Wasswa", age: 28, pose: "Look to your left", photo_url: "/profile-example.jpg", selfie_path: "wasswa", submitted_at: new Date(Date.now() - 40 * 60000).toISOString() }
+            ],
+            hidden: [{ id: "u3", name: "Achieng", verified: false, fake_reports: 3 }],
+            autos: [{ id: 9, name: "Apio", age: 29, verified: true, face_score: 0.91, reviewed_at: "2026-12-26T12:00:00Z" }],
+            signed: { nambi: "/profile-example.jpg", wasswa: "/profile-example.jpg" },
+            alertsOn: true,
+            safePhoto: demoPhoto,
+            reports: [
+              { id: 21, reported_id: "u2", reported_name: "Okello", reported_verified: false, reason: "Asking for money", reporter_name: "Nakato", created_at: "2026-12-27T08:00:00Z", status: "open" },
+              { id: 22, reported_id: "u3", reported_name: "Achieng", reported_verified: false, reason: "Fake profile", reporter_name: "Mugisha", created_at: "2026-12-26T08:00:00Z", status: "open" }
+            ],
+            users,
+            userQuery: ADMIN.query,
+            plansQueue: [{ kind: "plan", id: 3, author_name: "Wasswa", body: "Lake sunset walk · Entebbe" }],
+            prompt: { question: "Where's the best Rolex in Kampala?" },
+            demoUsers: users
+          };
+        }
+        function renderAdminDemo() {
+          if (!S.admin || !window.MK_ADMIN) return;
+          const root = $("admin-dash");
+          const data = demoAdminData();
+          window.MK_ADMIN.render(root, data);
+          root.querySelectorAll("[data-admin-sec]").forEach((b) => (b.onclick = () => { ADMIN.section = b.dataset.adminSec; renderAdminDemo(); }));
+          if ($("admin-open-app")) $("admin-open-app").onclick = () => show("discover");
+          if ($("admin-user-search")) $("admin-user-search").onclick = () => { ADMIN.query = ($("admin-user-q").value || "").trim(); renderAdminDemo(); };
+          if ($("admin-user-q")) $("admin-user-q").onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); ADMIN.query = ($("admin-user-q").value || "").trim(); renderAdminDemo(); } };
+          root.querySelectorAll("[data-vok],[data-vno],[data-revoke],[data-restore],[data-verify],[data-close],[data-plans-rm]").forEach((b) => (b.onclick = () => toast("Demo: this action stays on the live admin account")));
+          if ($("admin-prompt-save")) $("admin-prompt-save").onclick = () => toast("Demo: question publish stays on the live admin account");
+          root.querySelectorAll("[data-user]").forEach((b) => (b.onclick = () => {
+            const saved = ADMIN.query; ADMIN.query = "";
+            const u = demoAdminData().users.find((x) => x.id === b.dataset.user);
+            ADMIN.query = saved;
+            if (!u) { toast("Profile not found"); return; }
+            $("menu-body").innerHTML = window.MK_ADMIN.profileSheet(u, demoPhoto);
+            overlayOn("o-menu");
+            $("menu-body").querySelectorAll("[data-verify],[data-restore]").forEach((x) => (x.onclick = () => toast("Demo: this action stays on the live admin account")));
+            if ($("admin-prof-close")) $("admin-prof-close").onclick = closeMenu;
+          }));
+        }
+        function startDemoAdmin() {
+          S.admin = true;
+          S.email = "demo.admin@example.com";
+          S.user = { name: "Amina", birthdate: "1994-04-12", town: "Kampala", gender: "Woman", seek: "Men", bio: "Demo admin", ints: ["Music", "Church", "Travel"] };
+          syncAdminNav();
+          show(DEMO_Q.get("open") === "admin" ? "admin" : "admin");
+        }
 
         document.addEventListener("keydown", (e) => {
           if (e.key !== "Escape") return;
@@ -604,4 +693,5 @@
             }
           });
         }
+        if (DEMO_ADMIN) startDemoAdmin();
       })();

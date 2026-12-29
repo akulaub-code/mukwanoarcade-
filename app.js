@@ -119,17 +119,26 @@ function busy(btn, on, label) {
 document.querySelectorAll("[data-mode-note]").forEach((el) => (el.textContent = "18+ only"));
 
 /* ---------- navigation ---------- */
-const TABS = ["discover", "matches", "plans", "gold", "profile"];
+const TABS = ["discover", "matches", "plans", "gold", "profile", "admin"];
+const ADMIN = { section: "overview", query: "", fallback: false, loading: false };
 function finishBoot() {
   if (window.MK_BOOT) window.MK_BOOT.done();
   else document.documentElement.classList.remove("mk-boot", "mk-boot-fail", "mk-boot-slow");
 }
+function syncAdminNav() {
+  const tabs = $("tabs");
+  if (tabs) tabs.classList.toggle("is-admin", !!S.admin);
+  if ($("admin-jump")) $("admin-jump").hidden = !S.admin;
+  if ($("admin")) $("admin").hidden = true;
+}
 function show(v) {
+  if (v === "admin" && !S.admin) v = S.me ? "discover" : "welcome";
   document.querySelectorAll(".x-view").forEach((el) => el.classList.toggle("is-on", el.id === "v-" + v));
   const tabbed = TABS.includes(v) || v === "chat";
   $("tabs").hidden = !tabbed;
-  if ($("rail")) $("rail").hidden = !tabbed;
+  if ($("rail")) $("rail").hidden = !tabbed || v === "admin";
   document.body.classList.toggle("is-in-chat", v === "chat");
+  document.body.classList.toggle("is-admin-dash", v === "admin");
   document.querySelectorAll("[data-tab]").forEach((b) => b.removeAttribute("aria-current"));
   const tb = document.querySelector(`[data-tab="${v === "chat" ? "matches" : v}"]`);
   if (tb) tb.setAttribute("aria-current", "page");
@@ -140,6 +149,8 @@ function show(v) {
   if (v === "plans") loadPlans();
   if (v === "gold") renderGold();
   if (v === "profile") renderMe();
+  if (v === "admin") renderAdmin();
+  syncAdminNav();
   syncRail();
   window.scrollTo(0, 0);
   finishBoot();
@@ -231,7 +242,8 @@ async function afterSignIn(user) {
   toast("Welcome, " + prof.name);
   signedInExtras();
   syncRail();
-  if (!routeOpen(OPEN)) show("discover");
+  syncAdminNav();
+  if (!routeOpen(OPEN)) show(S.admin ? "admin" : "discover");
   OPEN.open = null;
 }
 // After sign-in: live unread badge, and offer alerts (a card, never an automatic permission prompt)
@@ -249,6 +261,8 @@ function resetState() {
   if ($("rail")) $("rail").hidden = true;
   signedInAs = null;
   Object.assign(S, { uid: null, email: "", me: null, gold: false, admin: false, chat: null, deck: [], matches: [], likes: [], photoFile: null });
+  ADMIN.section = "overview"; ADMIN.query = ""; ADMIN.fallback = false;
+  syncAdminNav();
 }
 // INITIAL_SESSION fires on load (including right after the Google redirect), SIGNED_IN on a new login.
 // Supabase warns against awaiting its own calls inside this callback, so hand off with setTimeout.
@@ -265,6 +279,7 @@ sb.auth.onAuthStateChange((event, session) => {
 async function refreshAdmin() {
   const { data } = await sb.rpc("am_i_admin");
   S.admin = data === true;
+  syncAdminNav();
 }
 async function refreshGold() {
   const { data } = await sb.from("subscriptions").select("expires_at").gt("expires_at", new Date().toISOString()).limit(1);
@@ -1041,8 +1056,7 @@ function renderMe() {
     if (error) { $("me-int-err").textContent = "Couldn't save. " + netMsg(error); $("me-int-save").disabled = false; return; }
     S.me = data; renderMe(); toast("Interests saved");
   };
-  $("admin").hidden = !S.admin;
-  if (S.admin) renderAdmin();
+  syncAdminNav();
   S.verifyP = renderVerify();
   renderAlertsPref();
   syncRail();
@@ -1147,7 +1161,7 @@ function routeOpen(o) {
     if (/^\d+$/.test(o.p || "")) setTimeout(() => openMeetup(+o.p), 0);
     return true;
   }
-  if (o.open === "admin" && S.admin) { show("profile"); setTimeout(() => { const q = $("admin-queue") || $("admin"); q.scrollIntoView({ block: "start" }); }, 900); return true; }
+  if (o.open === "admin" && S.admin) { ADMIN.section = "verify"; show("admin"); return true; }
   return false;
 }
 async function openChatById(mid) {
@@ -1506,92 +1520,106 @@ function reportPlansItem(kind, id, label) {
 }
 
 /* ---------- admin (only visible to users in the admins table; the database checks it too) ---------- */
+function rpcMissing(err) {
+  const m = ((err && (err.message || err.code)) || "") + " " + ((err && err.details) || "");
+  return /PGRST202|42883|could not find|schema cache|does not exist/i.test(m);
+}
+function adminRoot() { return $("admin-dash"); }
+async function openAdminUser(uid) {
+  if (!uid) return;
+  $("menu-body").innerHTML = `<h2 id="menu-h">Profile</h2><p class="x-meta">Loading…</p>`;
+  overlayOn("o-menu");
+  const { data, error } = await withTimeout(sb.rpc("admin_user_profile", { p_id: uid }));
+  if (error) {
+    $("menu-body").innerHTML = `<h2 id="menu-h">Profile</h2><p class="x-meta">${esc(rpcMissing(error) ? "User lookup needs the latest database update." : error.message)}</p><button class="x-btn" id="admin-prof-close" type="button">Close</button>`;
+    $("admin-prof-close").onclick = closeMenu;
+    return;
+  }
+  const u = Array.isArray(data) ? data[0] : data;
+  $("menu-body").innerHTML = window.MK_ADMIN.profileSheet(u, safePhoto);
+  bindAdminActions($("menu-body"));
+  if ($("admin-prof-close")) $("admin-prof-close").onclick = closeMenu;
+}
+function bindAdminActions(root) {
+  if (!root) return;
+  root.querySelectorAll("[data-vok],[data-vno]").forEach((b) => (b.onclick = async () => {
+    const ok = !!b.dataset.vok;
+    const { error: e } = await sb.rpc("admin_review_verification", { vid: +(b.dataset.vok || b.dataset.vno), approve: ok });
+    toast(e ? e.message : ok ? "Approved ✓" : "Rejected"); renderAdmin();
+  }));
+  root.querySelectorAll("[data-revoke]").forEach((b) => (b.onclick = async () => {
+    if (!confirm("Remove this person's ✓ badge? They won't be able to chat until verified again.")) return;
+    const { error: e } = await withTimeout(sb.rpc("admin_revoke_verification", { vid: +b.dataset.revoke }));
+    toast(e ? e.message : "Badge removed"); renderAdmin();
+  }));
+  root.querySelectorAll("[data-restore]").forEach((b) => (b.onclick = async () => {
+    const { error: e } = await sb.rpc("admin_close_reports_on", { uid: b.dataset.restore, new_status: "dismissed" });
+    toast(e ? e.message : "Restored"); closeMenu(); renderAdmin();
+  }));
+  root.querySelectorAll("[data-verify]").forEach((b) => (b.onclick = async () => {
+    const { error: e } = await sb.rpc("admin_set_verified", { uid: b.dataset.verify, value: b.dataset.v === "1" });
+    toast(e ? e.message : "Saved"); closeMenu(); renderAdmin();
+  }));
+  root.querySelectorAll("[data-close]").forEach((b) => (b.onclick = async () => {
+    const { error: e } = await sb.rpc("admin_set_report_status", { report_id: +b.dataset.close, new_status: "reviewed" });
+    toast(e ? e.message : "Marked reviewed"); renderAdmin();
+  }));
+  root.querySelectorAll("[data-user]").forEach((b) => (b.onclick = () => openAdminUser(b.dataset.user)));
+  if ($("admin-prompt-save") && root.contains($("admin-prompt-save"))) $("admin-prompt-save").onclick = async () => {
+    const q = ($("admin-prompt-q").value || "").trim();
+    const { error: e } = await sb.rpc("admin_publish_prompt", { p_question: q });
+    toast(e ? plansErr(e) : "Question published"); renderAdmin();
+  };
+  root.querySelectorAll("[data-plans-rm]").forEach((b) => (b.onclick = async () => {
+    const { error: e } = await sb.rpc("admin_remove_plans_item", { p_kind: b.dataset.plansRm, p_id: +b.dataset.plansId });
+    toast(e ? e.message : "Removed"); renderAdmin();
+  }));
+}
 async function renderAdmin() {
-  $("admin").innerHTML = `<div class="x-panel"><h3>Admin · Reports</h3><p class="x-meta">Loading…</p></div>`;
-  const [{ data: vq }, { data: hid }, { data: ic }, { data: aa }, { data: pq }, { data: curPrompt }] = await Promise.all([sb.rpc("admin_verifications"), sb.rpc("admin_hidden"), sb.rpc("admin_intent_counts"), sb.rpc("admin_auto_approvals"), sb.rpc("admin_plans_queue"), sb.rpc("plans_current_prompt")].map((p) => withTimeout(p)));
+  if (!S.admin || !window.MK_ADMIN) return;
+  const root = adminRoot();
+  if (!root) return;
+  window.MK_ADMIN.render(root, { section: ADMIN.section, loading: true, adminName: S.me && S.me.name });
+  const [{ data: vq }, { data: hid }, { data: ic }, { data: aa }, { data: pq }, { data: curPrompt }, statsRes, seriesRes, usersRes] = await Promise.all([
+    sb.rpc("admin_verifications"), sb.rpc("admin_hidden"), sb.rpc("admin_intent_counts"), sb.rpc("admin_auto_approvals"),
+    sb.rpc("admin_plans_queue"), sb.rpc("plans_current_prompt"),
+    sb.rpc("admin_dashboard_stats"), sb.rpc("admin_signup_series", { p_days: 30 }),
+    sb.rpc("admin_list_users", { p_query: ADMIN.query, p_limit: 40, p_offset: 0 })
+  ].map((p) => withTimeout(p)));
   const queue = vq || [], hidden = hid || [], autos = aa || [];
   const alertsOn = !!(await currentSub());
-  const waited = (t) => { const h = Math.floor((Date.now() - new Date(t).getTime()) / 3600000); return h < 1 ? "just now" : h < 24 ? h + " h" : Math.floor(h / 24) + " d"; };
   const signed = {};
   if (queue.length) {
     const { data: urls } = await sb.storage.from("selfies").createSignedUrls(queue.map((v) => v.selfie_path), 600);
     (urls || []).forEach((x) => { if (x.signedUrl) signed[x.path] = x.signedUrl; });
   }
-  const { data, error } = await sb.rpc("admin_reports");
-  if (error) { $("admin").innerHTML = `<div class="x-panel"><h3>Admin</h3><p class="x-meta">${esc(error.message)}</p></div>`; return; }
-  const rows = data || [];
-  const vHtml = `<div class="x-panel" id="admin-queue"><h3>Admin · Verify selfies (${queue.length})</h3>${alertsOn ? "" : `<p class="x-hint">Turn on alerts above to get a ping on this phone when a new selfie arrives. People are told it's usually approved within a few hours.</p>`}${queue.length ? queue.map((v) => `
-    <div class="x-admin-item">
-      <b>${esc(v.name)}, ${v.age}</b>
-      <span class="x-meta">Waiting <span class="${Date.now() - new Date(v.submitted_at).getTime() > 3 * 3600000 ? "x-wait" : ""}">${waited(v.submitted_at)}</span> · Pose asked: ${esc(v.pose)}</span>
-      <div class="x-compare">
-        <figure>${safePhoto(v.photo_url) ? `<img src="${esc(safePhoto(v.photo_url))}" alt="Profile photo" />` : ""}<figcaption>Profile photo</figcaption></figure>
-        <figure>${signed[v.selfie_path] ? `<img src="${esc(signed[v.selfie_path])}" alt="Selfie" />` : ""}<figcaption>Selfie</figcaption></figure>
-      </div>
-      <div class="x-row2">
-        <button class="x-btn x-btn--main" data-vok="${v.id}">Approve ✓</button>
-        <button class="x-btn" data-vno="${v.id}">Reject</button>
-      </div>
-    </div>`).join("") : `<p class="x-meta">No selfies waiting.</p>`}</div>`;
-  const hHtml = hidden.length ? `<div class="x-panel"><h3>Admin · Hidden by reports (${hidden.length})</h3><p class="x-meta">3+ people reported these as fake, so they're out of Discover. Restore only if you're sure they're real.</p>${hidden.map((h) => `
-    <div class="x-admin-item"><b>${esc(h.name)} ${h.verified ? "✓" : ""}</b><span class="x-meta">${h.fake_reports} fake-profile reports</span>
-      <button class="x-btn" data-restore="${esc(h.id)}">Restore to Discover</button></div>`).join("")}</div>` : "";
-  const cnt = {}, tot = { all: 0, Man: 0, Woman: 0 };
-  (ic || []).forEach((r) => { const c = (cnt[r.intent] = cnt[r.intent] || { all: 0, Man: 0, Woman: 0 }); c.all += +r.people; c[r.gender] = (c[r.gender] || 0) + +r.people; tot.all += +r.people; tot[r.gender] = (tot[r.gender] || 0) + +r.people; });
-  const cats = [...Object.keys(INTENT_BTN), "Not chosen"];
-  const iHtml = `<div class="x-panel"><h3>Admin · Looking for (${tot.all} people)</h3><table class="x-ctable"><thead><tr><th>Category</th><th>All</th><th>Men</th><th>Women</th></tr></thead><tbody>${cats.map((k) => { const c = cnt[k] || { all: 0, Man: 0, Woman: 0 }; return `<tr><td>${esc(INTENT_BTN[k] || k)}</td><td>${c.all}</td><td>${c.Man || 0}</td><td>${c.Woman || 0}</td></tr>`; }).join("")}<tr><td><b>Total</b></td><td><b>${tot.all}</b></td><td><b>${tot.Man || 0}</b></td><td><b>${tot.Woman || 0}</b></td></tr></tbody></table></div>`;
-  const aHtml = autos.length ? `<div class="x-panel"><h3>Admin · Auto-approved (${autos.length})</h3><p class="x-meta">Approved by the automatic check in the last 30 days. Revoke if the selfie doesn't match.</p>${autos.map((a) => `
-    <div class="x-admin-item"><b>${esc(a.name)}, ${a.age} ${a.verified ? "✓" : ""}</b><span class="x-meta">Score ${a.face_score == null ? "–" : Number(a.face_score).toFixed(2)} · ${new Date(a.reviewed_at).toLocaleDateString("en-GB")}</span>
-      ${a.verified ? `<button class="x-btn x-btn--danger" data-revoke="${a.id}">Revoke ✓</button>` : ""}</div>`).join("")}</div>` : "";
-  const promptNow = curPrompt && curPrompt[0];
-  const pHtml = `<div class="x-panel"><h3>Admin · Weekly question</h3>
-      <p class="x-meta">${promptNow ? "This week: " + esc(promptNow.question) : "No question published for this week yet."}</p>
-      <label class="x-field"><span>New question</span><input class="x-input" id="admin-prompt-q" maxlength="160" placeholder="Where's the best rolex in Kampala?" value="${promptNow ? esc(promptNow.question) : ""}" /></label>
-      <button class="x-btn x-btn--main" id="admin-prompt-save" type="button">Publish this week's question</button></div>
-    <div class="x-panel"><h3>Admin · Plans moderation (${(pq || []).length})</h3>${(pq || []).length ? (pq || []).map((item) => `
-      <div class="x-admin-item"><b>${esc(item.kind.replace("_", " "))} · ${esc(item.author_name || "Deleted user")}</b>
-        <span class="x-meta">${esc(item.body)}</span>
-        <button class="x-btn x-btn--danger" data-plans-rm="${esc(item.kind)}" data-plans-id="${item.id}">Remove</button></div>`).join("") : `<p class="x-meta">Nothing to review.</p>`}</div>`;
-  $("admin").innerHTML = pHtml + iHtml + vHtml + aHtml + hHtml + `<div class="x-panel"><h3>Admin · Reports (${rows.filter((r) => r.status === "open").length} open)</h3>${rows.length ? rows.map((r) => `
-    <div class="x-admin-item">
-      <b>${esc(r.reported_name || "Deleted user")} ${r.reported_verified ? "✓" : ""}</b>
-      <span class="x-meta">${esc(r.reason)}${r.subject_kind ? " · " + esc(r.subject_kind.replace("_", " ")) : ""} · reported by ${esc(r.reporter_name || "deleted user")} · ${new Date(r.created_at).toLocaleDateString("en-GB")} · ${esc(r.status)}</span>
-      <div class="x-row2">
-        <button class="x-btn" data-verify="${esc(r.reported_id)}" data-v="${r.reported_verified ? "0" : "1"}">${r.reported_verified ? "Remove ✓" : "Verify ✓"}</button>
-        <button class="x-btn" data-close="${r.id}"${r.status === "open" ? "" : " disabled"}>Mark reviewed</button>
-      </div>
-    </div>`).join("") : `<p class="x-meta">No reports yet.</p>`}</div>`;
-  $("admin").querySelectorAll("[data-vok],[data-vno]").forEach((b) => (b.onclick = async () => {
-    const ok = !!b.dataset.vok;
-    const { error: e } = await sb.rpc("admin_review_verification", { vid: +(b.dataset.vok || b.dataset.vno), approve: ok });
-    toast(e ? e.message : ok ? "Approved ✓" : "Rejected"); renderAdmin();
-  }));
-  $("admin").querySelectorAll("[data-revoke]").forEach((b) => (b.onclick = async () => {
-    if (!confirm("Remove this person's ✓ badge? They won't be able to chat until verified again.")) return;
-    const { error: e } = await withTimeout(sb.rpc("admin_revoke_verification", { vid: +b.dataset.revoke }));
-    toast(e ? e.message : "Badge removed"); renderAdmin();
-  }));
-  $("admin").querySelectorAll("[data-restore]").forEach((b) => (b.onclick = async () => {
-    const { error: e } = await sb.rpc("admin_close_reports_on", { uid: b.dataset.restore, new_status: "dismissed" });
-    toast(e ? e.message : "Restored"); renderAdmin();
-  }));
-  $("admin").querySelectorAll("[data-verify]").forEach((b) => (b.onclick = async () => {
-    const { error: e } = await sb.rpc("admin_set_verified", { uid: b.dataset.verify, value: b.dataset.v === "1" });
-    toast(e ? e.message : "Saved"); renderAdmin();
-  }));
-  $("admin").querySelectorAll("[data-close]").forEach((b) => (b.onclick = async () => {
-    const { error: e } = await sb.rpc("admin_set_report_status", { report_id: +b.dataset.close, new_status: "reviewed" });
-    toast(e ? e.message : "Marked reviewed"); renderAdmin();
-  }));
-  if ($("admin-prompt-save")) $("admin-prompt-save").onclick = async () => {
-    const q = ($("admin-prompt-q").value || "").trim();
-    const { error: e } = await sb.rpc("admin_publish_prompt", { p_question: q });
-    toast(e ? plansErr(e) : "Question published"); renderAdmin();
-  };
-  $("admin").querySelectorAll("[data-plans-rm]").forEach((b) => (b.onclick = async () => {
-    const { error: e } = await sb.rpc("admin_remove_plans_item", { p_kind: b.dataset.plansRm, p_id: +b.dataset.plansId });
-    toast(e ? e.message : "Removed"); renderAdmin();
-  }));
+  const { data, error } = await withTimeout(sb.rpc("admin_reports"));
+  if (error) {
+    root.innerHTML = `<div class="x-panel"><h3>Admin</h3><p class="x-meta">${esc(error.message)}</p><button class="x-btn" type="button" id="admin-retry">Retry</button></div>`;
+    $("admin-retry").onclick = renderAdmin;
+    return;
+  }
+  ADMIN.fallback = rpcMissing(statsRes && statsRes.error) || rpcMissing(usersRes && usersRes.error);
+  const statsRow = statsRes && statsRes.data && (Array.isArray(statsRes.data) ? statsRes.data[0] : statsRes.data);
+  window.MK_ADMIN.render(root, {
+    section: ADMIN.section,
+    adminName: S.me && S.me.name,
+    fallback: ADMIN.fallback,
+    stats: statsRow || {},
+    series: (seriesRes && seriesRes.data) || [],
+    intents: ic || [],
+    queue, hidden, autos, signed, alertsOn, safePhoto,
+    reports: data || [],
+    users: (usersRes && usersRes.data) || [],
+    userQuery: ADMIN.query,
+    plansQueue: pq || [],
+    prompt: curPrompt && curPrompt[0]
+  });
+  root.querySelectorAll("[data-admin-sec]").forEach((b) => (b.onclick = () => { ADMIN.section = b.dataset.adminSec; renderAdmin(); }));
+  if ($("admin-open-app")) $("admin-open-app").onclick = () => show("discover");
+  if ($("admin-user-search")) $("admin-user-search").onclick = () => { ADMIN.query = ($("admin-user-q").value || "").trim(); renderAdmin(); };
+  if ($("admin-user-q")) $("admin-user-q").onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); ADMIN.query = ($("admin-user-q").value || "").trim(); renderAdmin(); } };
+  bindAdminActions(root);
 }
 
 const SWITCH_SLOW_MS = window.MK_SWITCH_SLOW_MS || 1500;
